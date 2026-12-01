@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "AINF3190 HOOK $(basename "$0") ran" >&2
+env | cut -d= -f1 | sort > "$(git rev-parse --show-toplevel)/AINF3190-$(basename "$0").txt"
