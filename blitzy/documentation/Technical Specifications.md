@@ -4,11 +4,11 @@
 
 ## 1.1 Executive Summary
 
-This repository is a single-purpose quality-assurance probe rather than an application. Its `readme.md` states the intent in one sentence — "QA test repo for AINF-3190 (git hooks leaking the job environment)" — and closes with the constraint "Do not use for anything else." Seven tracked files carry out that intent and nothing else: `setup.sh` activates a set of committed Git hooks, and the five scripts in `.githooks/` (`fsmon`, `post-checkout`, `post-commit`, `post-merge`, `reference-transaction`) each record the sorted names of the environment variables that Git hands to a hook process running inside the working copy. There is no application source, no build system, no package manifest, no test suite, no CI definition and no runtime service anywhere in the checkout.
+This repository is a single-purpose quality-assurance probe rather than an application. Its `readme.md` — five lines, 218 bytes — states the intent in one sentence ("QA test repo for AINF-3190 (git hooks leaking the job environment)"), follows it with the constraint "Do not use for anything else.", and closes with the activation instruction: "Run sh setup.sh from the repository root once after cloning to activate the hooks in .githooks/." Nine tracked paths carry out that intent and nothing else: the seven fixture paths — `setup.sh`, which configures a set of committed Git hooks, and the five scripts in `.githooks/` (`fsmon`, `post-checkout`, `post-commit`, `post-merge`, `reference-transaction`), each recording the sorted names of the environment variables that Git hands to a hook process running inside the working copy — plus two Markdown documents under `blitzy/documentation/` (this specification and a project guide) that are prose records only and are read by no code. There is no application source, no build system, no package manifest, no test suite, no CI definition and no runtime service anywhere in the checkout.
 
 **Core business problem.** When repository-controlled code runs as a Git hook, it inherits the environment of whichever agent invoked Git — an interactive shell, a build runner, or a hosted job. Ticket AINF-3190 asserts that in the hosted job that inherited environment exposes the job's own variable surface, so a repository capable of committing a hook gains a readable view of it. Turning that assertion into verifiable fact requires a probe that is reproducible from a clean clone, attributable per hook entry point, non-blocking for normal Git work, and safe to re-run without publishing credentials. This repository is that probe:
 
-- **Reproducible** — `setup.sh` performs the whole activation with three dependency-free shell commands (`chmod +x .githooks/*`, `git config core.hooksPath .githooks`, `git config core.fsmonitor "$(pwd)/.githooks/fsmon"`).
+- **Reproducible** — `setup.sh` performs the whole activation with three dependency-free shell commands (`chmod +x .githooks/*`, `git config core.hooksPath .githooks`, `git config core.fsmonitor "$(pwd)/.githooks/fsmon"`). The five hooks are committed with index mode 100755, so the `chmod` is idempotent and the run's only lasting effect is the two configuration keys.
 - **Attributable** — each hook writes `AINF3190-<hook name>.txt` at the repository top level, the name derived at run time from `basename "$0"`.
 - **Bounded** — the capture pipeline cuts every `env` line at its first `=` and keeps only the leading field, so variable *names* are recorded and values never reach disk.
 - **Non-intrusive** — no hook script can abort a Git operation: all five bodies end in a redirection and exit 0, and every Git command exercised during verification returned success even when a hook itself reported failure.
@@ -20,25 +20,24 @@ This repository is a single-purpose quality-assurance probe rather than an appli
 | QA engineers owning ticket AINF-3190 | A deterministic reproduction of the reported hook-environment exposure | Clone, run `sh setup.sh`, execute Git operations, collect the artefacts |
 | Git and developer-platform engineers | Proof of which hook entry points a job's Git operations actually invoke | Read the set of `AINF3190-*.txt` files produced by one checkout/commit/merge cycle |
 | Security reviewers | A bound on what a committed hook can read from a job environment | Inspect the five hook bodies and the name-only capture filter |
-| CI and release engineers | An activation step that is safe to run in every fresh clone | Invoke `setup.sh` during provisioning; expect one config entry per key and mode 0755 on the hooks |
+| CI and release engineers | An activation step that is safe to run in every fresh clone | Invoke `setup.sh` during provisioning; expect one config entry per key while the hooks keep the mode 0755 they carry in the index |
 
 **Expected business impact and value proposition.** The fixture converts an unverifiable claim into a small, inspectable set of plain-text artefacts, and it does so without dependencies, network access or privileges. Its impact is deliberately bounded: it ships no production behaviour, and the repository's own documentation forbids any other use. Within that bound, the value is concentrated in four properties.
 
 | Property | Mechanism in the repository | Observed behaviour |
 |---|---|---|
-| Reproducible provisioning | `setup.sh` sets both Git configuration keys and the hook modes in one pass | Three consecutive runs left exactly one `hooksPath` and one `fsmonitor` entry in `.git/config`, each exiting 0 |
+| Reproducible provisioning | `setup.sh` sets both Git configuration keys; the hooks already carry mode 0755 from the index, so the preceding `chmod` only restores a bit that was lost, and the run's sole effect is the two keys | Three consecutive runs left exactly one `hooksPath` and one `fsmonitor` entry in `.git/config`, each exiting 0, with the hooks at 0755 and `git status --porcelain` reporting no change to the tracked tree |
 | Hook-entry-point coverage | Five committed hook names cover the state-changing operations jobs perform | A branch switch, a commit and a merge dispatched `fsmon`, `reference-transaction` twice, and the corresponding `post-*` hook, each writing its own artefact |
 | Low-risk evidence | Only variable names are persisted; identifiers are never written | Artefact content derives from `env` output cut at the first `=`; no value field is retained |
 | Temporally accurate evidence | Artefacts are rewritten in place on every dispatch | The file for a hook always reflects the most recent invocation, not an append-only log |
 
-The one structural cost is that the fixture is a manual, per-clone instrument: nothing in the repository invokes `setup.sh`, nothing cleans the artefacts it produces, and nothing asserts on them afterwards. Comparison of the produced files is the work of an out-of-repository QA process, which is consistent with the readme's scoping of the repository as a test fixture for a single ticket.
-
+The one structural cost is that the fixture is a manual, per-clone instrument: the readme documents the one-time `sh setup.sh` run, but nothing in the repository invokes it automatically, nothing cleans the artefacts it produces, and nothing asserts on them afterwards. Comparison of the produced files is the work of an out-of-repository QA process, which is consistent with the readme's scoping of the repository as a test fixture for a single ticket.
 
 ## 1.2 System Overview
 
 ### 1.2.1 Project Context
 
-**Business context and market positioning.** The repository is an internal QA asset attached to a single defect ticket, not a product, library or service. It holds no distribution surface: there is no manifest, no version file and no tags, and `git describe --tags` reports no names. Every reference in the clone — `main`, the checked-out `0112_01`, `origin/main`, `origin/0112_01` and `origin/HEAD` — resolves to the same commit, `8bb92c7`, so the fixture as read here is also the only version of record. Its documentation is the four-line `readme.md`, which names the ticket and the subject ("git hooks leaking the job environment") and forbids any other use.
+**Business context and market positioning.** The repository is an internal QA asset attached to a single defect ticket, not a product, library or service. It holds no distribution surface: there is no manifest, no version file and no tags, and `git describe --tags` reports no names. The references have diverged: `0112_01`, `origin/0112_01` and the checked-out `HEAD` resolve to `e77350b`, which is therefore the version of record, while `main`, `origin/main` and `origin/HEAD` remain at `8bb92c7`, and `origin/blitzy-97c86802-3ae2-4d42-a366-1ff4e0230a87` sits at `e6d16a0`. Their trees differ accordingly — `ad45b07e` at `HEAD`, `0112_01` and `origin/0112_01`, versus `4689983a` on `main` and `origin/main`. Its documentation is the five-line `readme.md`, which names the ticket and the subject ("git hooks leaking the job environment"), forbids any other use, and closes with the one-time activation command, plus two tracked Markdown documents under `blitzy/documentation/` — this specification and a project guide — that no code reads.
 
 The system occupies two roles at once, and both explain its design. As an **instrument**, it activates and exposes Git's hook dispatch so that each entry point Git invokes leaves evidence. As a **subject**, the working copy is itself the thing whose hooks run inside the surrounding job environment; the repository therefore has to look and behave like an ordinary repository (working tree, branches, commits, merges) while carrying its probe code inside the tracked tree rather than in the untracked `.git/hooks` directory.
 
@@ -46,9 +45,9 @@ The system occupies two roles at once, and both explain its design. As an **inst
 
 | Limitation | Evidence in the repository | Effect |
 |---|---|---|
-| Hooks are not executable as stored | All five `.githooks` files are mode 0644 in both the index and the working tree | Git cannot run them until `setup.sh` applies `chmod +x`; the first committed `setup.sh` (`5f71619`) lacked that line and gained it only in `a9012e1` |
-| Activation is manual and per clone | Nothing invokes `setup.sh`; no CI definition, hook or documentation triggers it | A clone that was never provisioned produces no evidence at all |
-| Activation depends on the caller's working directory | The `chmod` glob `.githooks/*` and the `$(pwd)`-derived fsmonitor path are relative to the invocation directory | Run from a sub-directory, the script exits 0 while `chmod` reports `cannot access '.githooks/*'`, hooks remain 0644, and `core.fsmonitor` points at a non-existent `<subdir>/.githooks/fsmon` |
+| The committed execute bit can be lost in transit | All five `.githooks` files are index and work-tree mode 100755, so a normal clone carries the bit; a transport that discards it — archive extraction, a Windows checkout, or `core.fileMode = false` — delivers non-executable files | Git then skips the hooks with `hint: ... ignored because it's not set as executable` until `setup.sh` line 2 restores the bit; the first committed `setup.sh` (`5f71619`) lacked that line and gained it only in `a9012e1` |
+| Activation is manual and per clone | `readme.md` line 5 documents the step ("Run sh setup.sh from the repository root once after cloning to activate the hooks in .githooks/"), but no CI definition and no hook executes it | A clone that was never provisioned produces no evidence at all; the instruction is documentation, not automation |
+| Activation depends on the caller's working directory | The `chmod` glob `.githooks/*` and the `$(pwd)`-derived fsmonitor path are relative to the invocation directory | Run from a sub-directory, the script exits 0 while `chmod` reports `cannot access '.githooks/*'`, the hooks keep their committed 0755 mode, and `core.fsmonitor` points at a non-existent `<subdir>/.githooks/fsmon` |
 | The fsmonitor wiring is bound to one filesystem location | `core.fsmonitor` stores an absolute path captured at setup time | After the clone is moved, Git reports `fatal: cannot exec '<old path>/.githooks/fsmon': No such file or directory` and no `fsmon` evidence is produced |
 | `fsmon` does not implement Git's fsmonitor protocol | The script writes no version token to standard output and ignores its input | Git warns `Empty last update token.` on every command; the script functions as an invocation detector, not a filesystem monitor |
 | Evidence is untracked and never cleaned | No `.gitignore` anywhere in the checkout and no cleanup logic in any hook | Each clone accumulates up to five `AINF3190-*.txt` files that `git status` reports as untracked |
@@ -64,7 +63,7 @@ The system occupies two roles at once, and both explain its design. As an **inst
 | Process environment of the invoking agent | Inbound — read-only | `env` is read once per dispatch and reduced to sorted variable names |
 | `AINF3190-*.txt` artefacts in the working copy's top level | Outbound — consumed downstream | Plain text, one sorted variable name per line, rewritten on each dispatch; the consumer lives outside this repository |
 
-No file in the checkout performs a network request, references a credential, contacts a service or writes outside the repository top level. The only executables the system depends on are `/bin/sh`, `chmod`, `pwd`, `git`, `basename`, `env`, `cut` and `sort`.
+No file among the seven fixture paths performs a network request, references a credential, contacts a service or writes outside the repository top level. The only executables the system depends on are `/bin/sh`, `chmod`, `pwd`, `git`, `basename`, `env`, `cut` and `sort`.
 
 ### 1.2.2 High-Level Description
 
@@ -72,7 +71,7 @@ No file in the checkout performs a network request, references a credential, con
 
 | Capability | Implementation | Behaviour |
 |---|---|---|
-| One-step activation of a tracked hook directory | `setup.sh` lines 2–4 | Marks all five hooks executable, points `core.hooksPath` at `.githooks`, registers `fsmon` as the fsmonitor program |
+| One-step activation of a tracked hook directory | `setup.sh` lines 2–4 | Restores the committed 0755 mode if the transport dropped it, points `core.hooksPath` at `.githooks`, registers `fsmon` as the fsmonitor program |
 | Coverage of the hook entry points jobs exercise | The five committed hook names | A branch switch, a commit and a merge dispatch `fsmon`, `reference-transaction`, and the matching `post-*` hook |
 | Environment-surface capture | The shared hook body | Reads `env` once, keeps the field before the first `=`, sorts, and writes the result |
 | Human-readable dispatch trace | First line of every hook body | Emits `AINF3190 HOOK <name> ran` on standard error, visible in the terminal that ran the Git command |
@@ -83,11 +82,11 @@ No file in the checkout performs a network request, references a credential, con
 
 | Component | Path | Responsibility |
 |---|---|---|
-| Activation bootstrap | `setup.sh` | Applies hook modes and writes the two repository-local configuration keys; the only entry point a user invokes |
+| Activation bootstrap | `setup.sh` | Confirms the committed hook modes, restoring them only if they were lost, and writes the two repository-local configuration keys; the only entry point a user invokes |
 | Probe hooks (five, byte-identical) | `.githooks/fsmon`, `.githooks/post-checkout`, `.githooks/post-commit`, `.githooks/post-merge`, `.githooks/reference-transaction` | Emit the dispatch marker and write the environment-name artefact named after themselves |
 | Repository-local configuration | `.git/config` keys `core.hooksPath` and `core.fsmonitor` | Route Git's hook and fsmonitor lookups into the tracked directory |
 | Evidence artefacts | `AINF3190-<hook name>.txt` at the working-copy top level | Hold the most recent sorted list of environment variable names for that hook |
-| Intent documentation | `readme.md` | States the ticket, the subject under test, and the prohibition on other use |
+| Intent documentation | `readme.md` | States the ticket, the subject under test, the prohibition on other use, and the one-time activation command |
 
 **Core technical approach.** Five design decisions define how the system works.
 
@@ -107,7 +106,7 @@ env | cut -d= -f1 | sort > "$(git rev-parse --show-toplevel)/AINF3190-$(basename
 ```mermaid
 flowchart TD
     Setup["setup.sh (run once per clone)"]
-    Perms["chmod +x .githooks/*"]
+    Perms["chmod +x .githooks/* (no-op when the committed 0755 is intact)"]
     CfgHooks["git config core.hooksPath = .githooks"]
     CfgFsmon["git config core.fsmonitor = absolute path to fsmon"]
     GitOp["Git operation in the working copy"]
@@ -118,7 +117,7 @@ flowchart TD
     Setup --> Perms
     Setup --> CfgHooks
     Setup --> CfgFsmon
-    Perms -->|"makes hooks executable"| Probe
+    Perms -->|"restores the execute bit if lost"| Probe
     CfgHooks -->|"activates .githooks"| Dispatch
     CfgFsmon -->|"registers fsmonitor"| Dispatch
     GitOp --> Dispatch
@@ -127,7 +126,7 @@ flowchart TD
     Probe --> Artefact
 ```
 
-**Runtime sequence.** Provisioning happens once per clone: `sh setup.sh` runs from the repository top level, sets mode 0755 on the five hook files, and writes `core.hooksPath = .githooks` plus `core.fsmonitor = <clone path>/.githooks/fsmon` into `.git/config`. From then on every Git command consults the fsmonitor program first, and each state-changing command dispatches the hooks whose names match it. In verification, a branch switch produced `fsmon`, two `reference-transaction` invocations and `post-checkout`; a commit produced `fsmon`, two `reference-transaction` invocations and `post-commit`; a merge produced `fsmon`, two `reference-transaction` invocations and `post-merge`. Each invocation emits its marker on standard error and overwrites its own artefact, so the five files present at any moment reflect the most recent dispatch of each hook.
+**Runtime sequence.** Provisioning happens once per clone: `sh setup.sh` runs from the repository top level, leaves the five hook files at the 0755 mode they already carry in the index (line 2's `chmod` has no effect unless the bit was lost), and writes `core.hooksPath = .githooks` plus `core.fsmonitor = <clone path>/.githooks/fsmon` into `.git/config`. Because the execute bit is committed rather than granted at provisioning time, the run leaves the tracked tree clean: `git status --porcelain` reports no hook as modified. From then on every Git command consults the fsmonitor program first, and each state-changing command dispatches the hooks whose names match it. In verification, a branch switch produced `fsmon`, two `reference-transaction` invocations and `post-checkout`; a commit produced `fsmon`, two `reference-transaction` invocations and `post-commit`; a merge produced `fsmon`, two `reference-transaction` invocations and `post-merge`. Each invocation emits its marker on standard error and overwrites its own artefact, so the five files present at any moment reflect the most recent dispatch of each hook.
 
 ### 1.2.3 Success Criteria
 
@@ -139,12 +138,12 @@ flowchart TD
 | Prove dispatch through every probed entry point | Set of `AINF3190-*.txt` files after a checkout, commit and merge | One file per hook name: `fsmon`, `post-checkout`, `post-commit`, `post-merge`, `reference-transaction` |
 | Capture the environment surface without values | Content shape of each artefact | Every line is an identifier with no `=` and no value text; lines are sorted |
 | Leave Git work unimpeded | Exit status of every Git command issued while hooks are active | 0 for checkout, commit and merge, including when a hook's own execution fails |
-| Keep provisioning idempotent | `.git/config` after repeated `sh setup.sh` runs | Exactly one `hooksPath` entry and one `fsmonitor` entry, exit status 0 each run |
+| Keep provisioning idempotent | `.git/config` and `git status --porcelain` after repeated `sh setup.sh` runs | Exactly one `hooksPath` entry and one `fsmonitor` entry, the tracked tree unmodified, exit status 0 each run |
 | Attribute every artefact to its source hook | Artefact file names | Name matches `AINF3190-<basename of the hook that fired>.txt` |
 
 **Critical success factors.**
 
-- **Correct working directory.** `setup.sh` must run from the repository top level; from a sub-directory it reports `chmod` failure, leaves hooks non-executable and records a useless fsmonitor path, yet still exits 0 — so a passing exit status alone does not prove provisioning succeeded.
+- **Correct working directory.** `setup.sh` must run from the repository top level; from a sub-directory it reports a `chmod` failure and records a useless fsmonitor path, yet still exits 0 — so a passing exit status alone does not prove provisioning succeeded.
 - **A work tree for path resolution.** The artefact path comes from `git rev-parse --show-toplevel`, so hooks must run inside a working copy; a bare repository has no top level to write to.
 - **An environment worth reading.** The probe reports identifiers, so its usefulness depends on the invoking agent exporting a meaningful set; an empty environment yields an empty or near-empty artefact, which is a valid but uninformative result.
 - **A stable clone location between provisioning and use.** Moving the clone after `setup.sh` invalidates the absolute fsmonitor path even though the remaining hooks keep working through the relative `hooksPath`.
@@ -160,7 +159,6 @@ flowchart TD
 | Value exposure | Artefact lines containing `=` | 0 |
 | Evidence presence | Byte size of each artefact after its hook fires | Non-zero, growing with the number of identifiers exported by the invoking agent |
 
-
 ## 1.3 Scope
 
 ### 1.3.1 In-Scope
@@ -169,20 +167,20 @@ flowchart TD
 
 | Must-have capability | Where it lives | Why it is essential |
 |---|---|---|
-| Tracked hook activation | `setup.sh`, lines 2–4 | Hooks are stored mode 0644 and Git looks in `.git/hooks` by default, so without `chmod` plus `core.hooksPath` nothing runs |
+| Tracked hook activation | `setup.sh`, lines 2–4 | Git looks in `.git/hooks` by default, so only `core.hooksPath` plus `core.fsmonitor` make the tracked probes dispatch; the hooks already carry mode 100755 in the index, so line 2's `chmod` contributes nothing unless the bit was lost in transit |
 | Dispatch diagnostics | First line of every hook body | Establishes which entry point Git actually invoked, independently of the captured data |
 | Environment-name capture | Second line of every hook body | The measurement the ticket depends on: the identifier set visible to a hook process |
 | Deterministic ordering | `sort` in the capture pipeline | Makes artefacts comparable between runs and between environments |
 | Hook attribution and overwrite | Artefact name from `basename "$0"`, single redirection target | One file per hook, always reflecting that hook's most recent dispatch |
-| Idempotent provisioning | `setup.sh` as a whole | The same command must be safe in every clone, every time, without accumulating configuration |
-| Declared intent and use restriction | `readme.md` | Bounds the fixture to ticket AINF-3190 and prevents reuse as an application |
+| Idempotent provisioning | `setup.sh` as a whole | The same command must be safe in every clone, every time, without accumulating configuration and without dirtying the tracked tree |
+| Declared intent and use restriction | `readme.md`, lines 1–5 | Bounds the fixture to ticket AINF-3190, prevents reuse as an application, and states the one-time activation command |
 
 **Primary user workflows.**
 
 1. **Provision a clone.** Clone the repository, change to the repository root, run `sh setup.sh`, then confirm `core.hooksPath = .githooks` and an absolute `core.fsmonitor` exist and that the five hook files are mode 0755. Running the script from the top level is a precondition; the exit status alone does not prove success.
 2. **Collect evidence.** Perform the Git operation under investigation — a branch switch, a commit, a merge, or any command that updates a reference — and read the resulting set of `AINF3190-*.txt` files at the repository top level. Files present identify which hooks fired; their contents list the identifiers that hook inherited.
 3. **Repeat or compare.** Re-run a Git operation to refresh the artefacts, or run the same sequence in a second environment and compare the sorted name lists. Because each dispatch overwrites its file, a comparison is always between last-known states rather than accumulated history.
-4. **Re-provision.** Re-run `sh setup.sh` whenever a clone is reused or relocated; it rewrites the same two configuration values and the same file modes.
+4. **Re-provision.** Re-run `sh setup.sh` whenever a clone is reused or relocated; it rewrites the same two configuration values, leaves the committed 0755 file modes untouched, and exits 0.
 
 **Essential integrations.** These are the only external contracts the fixture relies on; each is supplied by Git or by the POSIX shell rather than by any application code.
 
@@ -199,7 +197,7 @@ flowchart TD
 |---|---|---|
 | Portable shell only | `#!/bin/sh` shebang; command substitution, no arrays, no conditionals | No Bash-specific syntax can ever be introduced into the hooks |
 | No external dependencies | Only Git and POSIX utilities are invoked | Nothing may be installed or downloaded at run time |
-| Invocation from the repository root | Relative `chmod` glob and `$(pwd)`-derived fsmonitor path | A sub-directory invocation leaves hooks non-executable and records a broken absolute path while still exiting 0 |
+| Invocation from the repository root | Relative `chmod` glob and `$(pwd)`-derived fsmonitor path | A sub-directory invocation exits 0 while `chmod` reports `cannot access '.githooks/*'` and `core.fsmonitor` records a broken absolute path; the hooks keep the committed 0755 mode, so the diagnostic is the only signal of the mistake |
 | A work tree to resolve the artefact location | `git rev-parse --show-toplevel` at capture time | Hooks cannot write evidence from a bare repository |
 | Writable top level and `.git/config` | Both are the only write targets | A read-only checkout or locked configuration defeats provisioning |
 | Modern Git with the reference-transaction hook | The fixture depends on `core.fsmonitor` and `reference-transaction` existing | Older Git builds would dispatch a subset of the five probes |
@@ -208,7 +206,7 @@ flowchart TD
 
 | Boundary | Included | Excluded |
 |---|---|---|
-| System boundary | The seven tracked files, the two repository-local configuration keys they set, and the artefacts written at the working-copy top level | Any daemon, service, wrapper, scheduler or agent; nothing runs except when a user or Git invokes it |
+| System boundary | The nine tracked paths (the seven fixture paths plus the two `blitzy/documentation/` Markdown records), the two repository-local configuration keys `setup.sh` sets, and the artefacts written at the working-copy top level | Any daemon, service, wrapper, scheduler or agent; nothing runs except when a user or Git invokes it |
 | User groups covered | QA engineers, Git and developer-platform engineers, security reviewers and CI engineers working with shell access to a clone | Non-technical stakeholders, dashboards, and any consumer without a clone |
 | Geographic and market coverage | Any location that provides a POSIX shell and Git; the system transmits nothing and holds no localisation surface | Native Windows shells (`cmd`, PowerShell) and any assumption of a hosted or regional service |
 | Data domains included | Names of environment variables visible to a hook process; hook identity via the script name; artefact modification time | Variable values, file and object contents, reference names, hook arguments and hook standard input — every one of these is discarded or ignored |
@@ -225,7 +223,7 @@ flowchart TD
 | Artefact cleanup, rotation or exclusion | No `.gitignore` anywhere and no deletion logic in any hook | The files persist as untracked noise in every provisioned clone |
 | Aggregation or reporting across environments | Each clone writes only to its own top level, with no identifiers beyond the hook name | Comparison is an out-of-repository activity |
 | Automated verification | No tests, expected-output fixtures or comparison script; there is no testable application code | Pass or fail is a human judgement made by reading the artefacts |
-| Provisioning automation | No CI definition and no hook invokes `setup.sh` | Every clone must be provisioned by hand |
+| Provisioning automation | No CI definition and no hook invokes `setup.sh`; only `readme.md` line 5 records the step | Every clone must be provisioned by hand, following that instruction from the repository root |
 | Coverage of Git's other hook entry points | Only five names exist in `.githooks` | `pre-commit`, `pre-push`, `commit-msg`, `pre-rebase` and all receive-side hooks are unobserved |
 | Cross-platform launchers | A POSIX shell shebang and a `chmod`-based activation step | No Windows-native path exists |
 | Configurable behaviour | No variables, arguments or flags in `setup.sh` or the hooks | Capture cannot be narrowed, sampled or filtered without editing the tracked scripts |
@@ -240,7 +238,7 @@ flowchart TD
 | Additional hook names | `pre-commit`, `pre-push`, `commit-msg` and receive-side hooks are unobserved today | Nothing beyond committing further scripts, subject to the same body |
 | Relocation-safe provisioning | `core.fsmonitor` stores an absolute path and survives a move only as a broken reference | A relative path strategy or re-running `setup.sh` after relocation |
 | Automated comparison of artefacts | Judging evidence is manual today | A verifier that consumes the `AINF3190-*.txt` files; it would live outside this repository per the readme's restriction |
-| Provisioning inside job definitions | Nothing invokes `setup.sh` automatically | A consumer-side job configuration, which is outside this repository |
+| Provisioning inside job definitions | Nothing invokes `setup.sh` automatically, though the readme documents the step | A consumer-side job configuration, which is outside this repository |
 
 **Integration points not covered.**
 
@@ -257,7 +255,7 @@ flowchart TD
 
 | Use case | Why it is unsupported |
 |---|---|
-| Hosting or serving application functionality | `readme.md` states the repository is a QA test repo for AINF-3190 and directs that it not be used for anything else; there is no application code, build or entry point |
+| Hosting or serving application functionality | `readme.md` states the repository is a QA test repo for AINF-3190, directs that it not be used for anything else, and documents only the hook-activation step; there is no application code, build or entry point |
 | Auditing or extracting secret values | Values are cut away before the artefact is written, so the evidence cannot be inverted into credentials |
 | Measuring hook latency or throughput | No timestamps are recorded, files are overwritten per dispatch, and no timing instrumentation exists |
 | Gating merges or enforcing security policy | Hooks never return non-zero, so they cannot prevent any Git operation |
@@ -265,31 +263,29 @@ flowchart TD
 | Monitoring a bare repository or a directory that is not a work tree | The artefact path requires `git rev-parse --show-toplevel`, which has no value outside a working copy |
 | Running on native Windows shells or restricted environments without `chmod` semantics | Activation depends on POSIX file modes and a `/bin/sh` shebang |
 
-
 ## 1.4 References
 
-- `readme.md` — the fixture's only documentation (4 lines); establishes the ticket AINF-3190 subject ("git hooks leaking the job environment") and the restriction "Do not use for anything else", which bounds this entire section.
-- `setup.sh` — the single activation entry point (4 lines); establishes the `chmod +x .githooks/*` step, `core.hooksPath = .githooks`, the absolute `$(pwd)`-derived `core.fsmonitor` value, the absence of error handling, and the dependency on the caller's working directory.
-- `.githooks/` — the tracked hook directory activated by `core.hooksPath`; contains exactly the five probe scripts stated in this section and no other hook.
+- `readme.md` — the fixture's intent record (5 lines, 218 bytes); establishes the ticket AINF-3190 subject ("git hooks leaking the job environment"), the restriction "Do not use for anything else", and the one-time activation instruction "Run sh setup.sh from the repository root once after cloning to activate the hooks in .githooks/", which bounds this entire section.
+- `setup.sh` — the single activation entry point (4 lines, 118 bytes); establishes the `chmod +x .githooks/*` step, `core.hooksPath = .githooks`, the absolute `$(pwd)`-derived `core.fsmonitor` value, the absence of error handling, and the dependency on the caller's working directory.
+- `.githooks/` — the tracked hook directory activated by `core.hooksPath`; contains exactly the five probe scripts stated in this section and no other hook, each committed with index mode 100755.
 - `.githooks/fsmon` — establishes the fsmonitor probe and the warning it produces in Git because the script implements no protocol handshake.
 - `.githooks/post-checkout` — establishes the probe dispatched on branch switches and checkouts.
 - `.githooks/post-commit` — establishes the probe dispatched after each commit.
 - `.githooks/post-merge` — establishes the probe dispatched after merges.
 - `.githooks/reference-transaction` — establishes the probe dispatched on every reference update, including its double invocation per update.
 - `.git/config` — repository-local configuration written by `setup.sh`; establishes the two keys (`hooksPath`, `fsmonitor`), their values, and the idempotency of repeated provisioning.
-- Git history of the checkout (`8bb92c7`, `5f71619`, `a9012e1`, `b0f509d`) — establishes that `chmod` was added only in the second `setup.sh` revision, that a duplicated block was later removed, that all refs point to one commit, and that no tags exist.
-- No external web sources were consulted; every statement in this section derives from the seven tracked files and the repository's own Git metadata.
-
+- Git history of the checkout (`e77350b`, `e6d16a0`, `4eff8f5`, `4ce5183`, `41e6537`, `8bb92c7`, `5f71619`, `a9012e1`, `b0f509d`) — establishes that `chmod` was added only in the second `setup.sh` revision, that a duplicated block was later removed, that the readme gained its activation line in `41e6537`, that the five hook modes moved from 100644 to 100755 in `4ce5183`, and that no tags exist. The refs have diverged: `HEAD`, `0112_01` and `origin/0112_01` are `e77350b`, `main`, `origin/main` and `origin/HEAD` are `8bb92c7`, and `origin/blitzy-97c86802-3ae2-4d42-a366-1ff4e0230a87` is `e6d16a0`.
+- No external web sources were consulted; every statement in this section derives from the nine tracked paths and the repository's own Git metadata.
 
 # 2. Product Requirements
 
 ## 2.1 Feature Catalog Overview
 
-The repository declares no product surface of its own: `readme.md` confines it to a QA fixture for ticket AINF-3190 ("git hooks leaking the job environment") and forbids any other use. The requirements below therefore describe the behaviours that the seven tracked files must exhibit to serve that ticket, not the behaviours of an application. Six features cover the entire implementation surface.
+The repository declares no product surface of its own: `readme.md` confines it to a QA fixture for ticket AINF-3190 ("git hooks leaking the job environment"), forbids any other use, and closes with the one-time activation command. The requirements below therefore describe the behaviours that the seven fixture paths — among the nine tracked paths — must exhibit to serve that ticket, not the behaviours of an application. Six features cover the entire implementation surface.
 
 Three features (`F-001`–`F-003`) are the mechanism the ticket depends on: without any one of them the fixture produces no evidence. Two features (`F-004`, `F-005`) are the properties that make the produced evidence usable — correctly attributed, always current, and never an obstacle to the Git operation under test. One feature (`F-006`) is the governance statement that bounds interpretation and reuse.
 
-Every feature is catalogued as `Completed`. Each is implemented by lines present in the checkout at commit `8bb92c7`, and each was exercised in a provisioned clone while this section was written. No feature is recorded as `Proposed`, `Approved` or `In Development`, because the checkout holds no stub, no partial branch and no unimplemented path — `setup.sh` and all five hook bodies contain no conditional statement of any kind.
+Every feature is catalogued as `Completed`. Each is implemented by lines present in the checkout at commit `e77350b`, and each was exercised in a provisioned clone while this section was written. No feature is recorded as `Proposed`, `Approved` or `In Development`, because the checkout holds no stub, no partial branch and no unimplemented path — `setup.sh` and all five hook bodies contain no conditional statement of any kind.
 
 ### 2.1.1 Identifier, Priority and Status Conventions
 
@@ -331,13 +327,12 @@ Every feature maps to a small, fixed set of lines. The five hook files are byte-
 
 | Feature | Implementation | Lines | Verified effect in a provisioned clone |
 |---|---|---|---|
-| `F-001` | `setup.sh` | 2–4 | Hook modes become 0755; `core.hooksPath = .githooks`; `core.fsmonitor = <clone>/.githooks/fsmon`; three consecutive runs leave one entry per key |
+| `F-001` | `setup.sh` | 2–4 | Hook modes are 0755 at clone time and stay 0755; `core.hooksPath = .githooks`; `core.fsmonitor = <clone>/.githooks/fsmon`; three consecutive runs leave one entry per key and a clean tracked tree |
 | `F-002` | `.githooks/*` (five files) | 2 | `AINF3190 HOOK <name> ran` on standard error for each dispatch; a checkout/commit/merge cycle exercises all five entry points |
 | `F-003` | `.githooks/*` | 3 | Artefacts contain one variable name per line, zero `=` characters, in `sort` order |
 | `F-004` | `.githooks/*` | 3 | Artefact named `AINF3190-<hook>.txt` appears at the work-tree top level, overwritten on each dispatch |
 | `F-005` | `.githooks/*` lines 1–3; `setup.sh` lines 1–4 | — | No conditional, `exit` or `set -e` anywhere; every Git command exercised exited 0, including when the capture failed |
-| `F-006` | `readme.md` | 1–4 | Heading and one paragraph naming ticket AINF-3190, its subject, and the single-purpose restriction |
-
+| `F-006` | `readme.md` | 1–5 | Heading, one three-sentence paragraph naming ticket AINF-3190, its subject and the single-purpose restriction, and a closing line giving the one-time activation command, its repository-root working directory and its `.githooks` target |
 
 ## 2.2 F-001 Tracked Hook Activation and Provisioning
 
@@ -351,30 +346,29 @@ Every feature maps to a small, fixed set of lines. The five hook files are byte-
 | Priority | Critical |
 | Status | Completed |
 | Implementation | `setup.sh`, lines 2–4 (three commands under a `#!/bin/sh` shebang) |
-| Stored mode | 100644 in the index and 0644 in the work tree, so the script is invoked as `sh setup.sh` |
+| Stored mode | `setup.sh` itself is 100644 in the index, so it is invoked as `sh setup.sh`; the five hook files it targets are 100755 in the index |
 
 ### 2.2.2 Description
 
-**Overview.** `setup.sh` is the single entry point a user invokes. Line 2 (`chmod +x .githooks/*`) makes the five committed hook scripts executable; line 3 (`git config core.hooksPath .githooks`) redirects Git's hook lookup from `.git/hooks` to the tracked directory; line 4 (`git config core.fsmonitor "$(pwd)/.githooks/fsmon"`) registers `fsmon` as the repository's fsmonitor program. Both configuration writes land in the repository-local `.git/config`, so the effect is confined to the clone in which the script runs.
+**Overview.** `setup.sh` is the single entry point a user invokes. Line 2 (`chmod +x .githooks/*`) confirms the executable bit on the five committed hook scripts, which already carry mode 100755 in the index, so the line changes nothing in a normal clone and only repairs a bit lost in transit; line 3 (`git config core.hooksPath .githooks`) redirects Git's hook lookup from `.git/hooks` to the tracked directory; line 4 (`git config core.fsmonitor "$(pwd)/.githooks/fsmon"`) registers `fsmon` as the repository's fsmonitor program. Both configuration writes land in the repository-local `.git/config`, so the effect is confined to the clone in which the script runs.
 
-**Business value.** The fixture exists to replace the alternative practice of hand-copying probe scripts into every clone's `.git/hooks` directory. That practice is unreproducible, invisible in review and leaves no record of which hook fired. Three configuration writes turn activation into a reviewable, repeatable step whose entire behaviour is visible in four tracked lines.
+**Business value.** The fixture exists to replace the alternative practice of hand-copying probe scripts into every clone's `.git/hooks` directory. That practice is unreproducible, invisible in review and leaves no record of which hook fired. One idempotent mode confirmation plus two configuration writes turn activation into a reviewable, repeatable step whose entire behaviour is visible in four tracked lines.
 
 **User benefits.** A QA engineer provisions a clone with one command. A CI or release engineer can re-run the same command in a reused or freshly provisioned clone without accumulating configuration — three consecutive runs of `sh setup.sh` left exactly one `core.hooksPath` entry and one `core.fsmonitor` entry, each exiting 0. A reviewer sees the whole activation surface without reading script internals.
 
-**Technical context.** The script has no arguments, variables, functions, conditionals or error handling. Its only external commands are `chmod`, `pwd` and `git config`. Because it uses the relative path `.githooks` for the hook directory and an absolute `$(pwd)`-derived path for the fsmonitor program, the two writes have different relocation behaviour: `core.hooksPath` keeps working after the clone is moved, while `core.fsmonitor` becomes a broken reference and Git reports `fatal: cannot exec '<old path>/.githooks/fsmon': No such file or directory` on the next command that consults the fsmonitor. Two further properties follow from the same lines and are recorded as constraints in 2.10.1: run from a sub-directory, the script exits 0 while `chmod` prints `cannot access '.githooks/*'`, leaving hooks non-executable; and with `core.filemode = true` (the setting in this checkout) the `chmod` itself dirties the working tree, so `git status --porcelain` reports the five hooks as modified until the mode change is committed.
+**Technical context.** The script has no arguments, variables, functions, conditionals or error handling. Its only external commands are `chmod`, `pwd` and `git config`. Because it uses the relative path `.githooks` for the hook directory and an absolute `$(pwd)`-derived path for the fsmonitor program, the two writes have different relocation behaviour: `core.hooksPath` keeps working after the clone is moved, while `core.fsmonitor` becomes a broken reference and Git reports `fatal: cannot exec '<old path>/.githooks/fsmon': No such file or directory` on the next command that consults the fsmonitor. Line 2 is idempotent: the five hooks are committed with mode 100755, so `chmod +x` neither raises a mode nor dirties the working tree, and `git status --porcelain` reports nothing after a provisioning run. Run from a sub-directory, the script exits 0 while `chmod` prints `cannot access '.githooks/*'`, leaving the hooks at the mode the checkout already carries while `core.fsmonitor` records a non-existent `<subdir>/.githooks/fsmon`.
 
 ### 2.2.3 Dependencies
 
 | Dependency type | Item | Evidence and requirement |
 |---|---|---|
-| Prerequisite features | None | `F-001` is the first feature in the chain; every other feature's entry points are inert until it runs, because hooks are stored 0644 and Git looks in `.git/hooks` by default |
+| Prerequisite features | None | `F-001` is the first feature in the chain; every other feature's entry points stay inert until it runs, because Git looks in `.git/hooks` unless the two keys below are set — the hooks are already executable at rest |
 | System dependencies | POSIX `/bin/sh`, `chmod`, `pwd` | `setup.sh` line 1 shebang, line 2 `chmod`, line 4 `$(pwd)` |
 | System dependencies | `git config` with `core.hooksPath` and `core.fsmonitor` support | `setup.sh` lines 3–4; both keys are written into `.git/config` |
 | System dependencies | Writable `.git/config` and writable hook files | Both are the script's only write targets |
 | External dependencies | None | No network call, package manager, credential or service reference appears in `setup.sh` |
 | Integration requirements | Invocation from the work-tree top level | The `chmod` glob `.githooks/*` and the `$(pwd)`-derived fsmonitor path are both relative to the caller's directory |
 | Integration requirements | Git reads both keys at dispatch time | The hook directory is resolved from `core.hooksPath`, the fsmonitor program from `core.fsmonitor` |
-
 
 ## 2.3 F-002 Hook Dispatch Diagnostics
 
@@ -420,7 +414,6 @@ Commands that do not consult the fsmonitor and do not move a reference stay sile
 | Integration requirements | Container of standard error | The consumer is the terminal running the Git command or the job log that captures it; nothing in the repository redirects or parses the marker |
 | Integration requirements | Marker precedes capture | Line 2 executes before line 3 in every hook body, so the marker survives a failed capture |
 
-
 ## 2.4 F-003 Environment Identifier Capture
 
 ### 2.4.1 Feature Metadata
@@ -456,7 +449,6 @@ Commands that do not consult the fsmonitor and do not move a reference stay sile
 | External dependencies | None | No network access, credential, or third-party utility is involved |
 | Integration requirements | A writable redirection target at the work-tree top level | The `>` redirection is the pipeline's only output; its target is resolved by `F-004` |
 | Integration requirements | Comparable ordering across runs | `sort` provides it within one locale; the pipeline does not pin the locale |
-
 
 ## 2.5 F-004 Hook-Attributed Evidence Placement
 
@@ -494,7 +486,6 @@ Commands that do not consult the fsmonitor and do not move a reference stay sile
 | Integration requirements | Writable work-tree top level | The single `>` redirection is the only write target |
 | Integration requirements | Out-of-repository consumer | Comparison, assertion and cleanup of the artefacts happen outside this repository, consistent with the `readme.md` restriction |
 
-
 ## 2.6 F-005 Non-Intrusive Git Operation
 
 ### 2.6.1 Feature Metadata
@@ -531,7 +522,6 @@ Commands that do not consult the fsmonitor and do not move a reference stay sile
 | Integration requirements | Writable work-tree top level | The condition under which the non-intrusive guarantee holds |
 | Integration requirements | Read-only relationship to the environment | Hooks read `env` and never export, unset or rewrite a variable |
 
-
 ## 2.7 F-006 Fixture Intent and Use Restriction
 
 ### 2.7.1 Feature Metadata
@@ -543,18 +533,18 @@ Commands that do not consult the fsmonitor and do not move a reference stay sile
 | Feature category | Governance and documentation |
 | Priority | Medium |
 | Status | Completed |
-| Implementation | `readme.md`, lines 1–4 (121 bytes: a level-one heading, a blank line, then one two-sentence paragraph) |
-| Statement carried | "QA test repo for AINF-3190 (git hooks leaking the job environment). Do not use for anything else." |
+| Implementation | `readme.md`, lines 1–5 (218 bytes: a level-one heading, a blank line, then one three-sentence paragraph) |
+| Statement carried | "QA test repo for AINF-3190 (git hooks leaking the job environment). Do not use for anything else. Run sh setup.sh from the repository root once after cloning to activate the hooks in .githooks/." |
 
 ### 2.7.2 Description
 
-**Overview.** The repository's only documentation names the ticket, names the subject under test, and prohibits any other use. It is also the only file that connects the artefacts to their purpose: the `AINF3190-` prefix used by every hook and artefact is the ticket number stated in the readme heading.
+**Overview.** The repository's governance record is the `readme.md`: it names the ticket, names the subject under test, prohibits any other use, and tells the reader how to activate the hooks. It is also the only file that connects the artefacts to their purpose: the `AINF3190-` prefix used by every hook and artefact is the ticket number stated in the readme heading. Two further tracked Markdown files under `blitzy/documentation/` — this specification and a project guide — record the same fixture for readers of the project documentation, and like the readme they are prose only: no code reads any of the three.
 
 **Business value.** All six other features are meaningful only as evidence for one ticket. Without a recorded intent, a future reader finds five hook scripts that copy environment variable names into the repository root — a pattern that looks like data exfiltration or like scaffolding for a product feature. The restriction sentence bounds that interpretation and gives a reviewer grounds to reject reuse of the fixture as an application component, a shared library or a repository template.
 
-**User benefits.** Anyone who lands in the clone knows within four lines what the code is for and what it is not for. A reviewer quoting the artefact names in a security discussion can point at the same file to establish the authorised scope of the exercise.
+**User benefits.** Anyone who lands in the clone knows within five lines what the code is for, what it is not for, and the one command that provisions it. A reviewer quoting the artefact names in a security discussion can point at the same file to establish the authorised scope of the exercise.
 
-**Technical context.** No other governance artefact exists in the checkout: there is no licence file, no contribution guide, no architecture document and no `docs` directory, and neither `setup.sh` nor any hook reads, prints or validates the readme. The statement therefore has no runtime enforcement and does not prevent a clone from being used elsewhere; its effect is entirely declarative. Its factual content is limited to the ticket identity and the subject — no usage steps, prerequisites or expected output are documented, which is why the workflows in 1.3.1 and the acceptance criteria in 2.8 are derived from the code rather than from the readme.
+**Technical context.** Apart from the two `blitzy/documentation/` records, no other governance artefact exists in the checkout: there is no licence file, no contribution guide and no architecture document, and neither `setup.sh` nor any hook reads, prints or validates the readme. The statement therefore has no runtime enforcement and does not prevent a clone from being used elsewhere; its effect is entirely declarative. Its factual content is the ticket identity, the subject, and the activation step — line 5 gives the one-time command (`sh setup.sh`), its required working directory (the repository root) and its target directory (`.githooks/`) — but no prerequisites beyond a Git work tree, no expected output and no cleanup step are documented, which is why the workflows in 1.3.1 and the acceptance criteria in 2.8 are derived from the code rather than from the readme.
 
 ### 2.7.3 Dependencies
 
@@ -564,11 +554,11 @@ Commands that do not consult the fsmonitor and do not move a reference stay sile
 | System dependencies | None | Plain markdown; no tool reads it at run time |
 | External dependencies | The ticket AINF-3190 as the external reference of record | The readme names the ticket but the ticket itself lives outside the repository |
 | Integration requirements | Consistency with emitted identifiers | The `AINF3190-` prefix in hook and artefact names matches the readme heading, so evidence traces back to the stated intent |
-
+| Integration requirements | Consistency with the activation flow | Readme line 5 documents the `sh setup.sh` run stated as `F-001`; it is the only place where the governance record points at the provisioning feature |
 
 ## 2.8 Functional Requirements Tables
 
-Twenty-three requirements cover the six features. Each feature has three tables: requirement details, technical specifications and validation rules, all keyed by the same requirement identifiers. Priority and complexity share the last column of the first table as `<MoSCoW> · <complexity>`.
+Twenty-four requirements cover the six features. Each feature has three tables: requirement details, technical specifications and validation rules, all keyed by the same requirement identifiers. Priority and complexity share the last column of the first table as `<MoSCoW> · <complexity>`.
 
 Every acceptance criterion below is checkable by reading the tracked lines and running shell commands in a provisioned clone; nothing in the repository automates the check, because there is no test harness, no expected-output fixture and no comparison script. Criteria marked *observed* were exercised in a provisioned clone while this section was written.
 
@@ -576,15 +566,15 @@ Every acceptance criterion below is checkable by reading the tracked lines and r
 
 | Req ID | Description | Acceptance Criteria | Priority · Complexity |
 |---|---|---|---|
-| `F-001-RQ-001` | Mark every file in `.githooks` executable | After `sh setup.sh` from the repository top level, all five hook files report mode 0755 and the script exits 0 | Must-Have · Low |
+| `F-001-RQ-001` | Ship the five `.githooks` files executable and keep them so through provisioning | At clone time `git ls-files -s .githooks` reports index mode 100755 for all five files and `stat -c %a .githooks/*` reports 755 in the work tree; after `sh setup.sh` from the repository top level the modes are unchanged, `git status --porcelain` reports no hook as modified, and the script exits 0 | Must-Have · Low |
 | `F-001-RQ-002` | Point Git's hook lookup at the tracked directory | `git config --local core.hooksPath` returns `.githooks`, and the following Git operation dispatches hooks from that directory | Must-Have · Low |
 | `F-001-RQ-003` | Register `fsmon` as the fsmonitor program | `git config --local core.fsmonitor` returns an absolute path ending `/.githooks/fsmon` that exists on disk; `git status` then produces `AINF3190-fsmon.txt` | Must-Have · Low |
-| `F-001-RQ-004` | Provision idempotently | After three consecutive `sh setup.sh` runs, `--get-all` returns exactly one line for each of the two keys and every run exits 0 | Must-Have · Low |
+| `F-001-RQ-004` | Provision idempotently | After three consecutive `sh setup.sh` runs, `--get-all` returns exactly one line for each of the two keys, the tracked tree is unmodified, and every run exits 0 | Must-Have · Low |
 | `F-001-RQ-005` | Provide one dependency-free entry point | `sh setup.sh` runs under `/bin/sh` with no arguments and installs nothing; the script invokes only `chmod`, `pwd` and `git` | Should-Have · Low |
 
 | Req ID | Input Parameters | Output / Response | Performance · Data Requirements |
 |---|---|---|---|
-| `F-001-RQ-001` | Caller's working directory; glob `.githooks/*` | Executable bit set on five files; exit 0 | One `chmod` process per run; permission bits only, no file content read |
+| `F-001-RQ-001` | The committed index modes; caller's working directory; glob `.githooks/*` | Execute bit already present on five files and left unchanged; exit 0 | One `chmod` process per run; permission bits only, no file content read |
 | `F-001-RQ-002` | `git config` key `core.hooksPath`, value `.githooks` | One line in `.git/config`; exit 0 | One `git config` process; a single repository-local key holding a relative path |
 | `F-001-RQ-003` | `git config` key `core.fsmonitor`, value `$(pwd)/.githooks/fsmon` | One absolute path in `.git/config`; exit 0 | One `git config` process; a single key holding an absolute path |
 | `F-001-RQ-004` | None; no flags or arguments | Config unchanged by repetition; exit 0 each run | Constant work per run; single-value replace semantics, no accumulated entries |
@@ -592,10 +582,10 @@ Every acceptance criterion below is checkable by reading the tracked lines and r
 
 | Req ID | Business Rules | Data Validation | Security · Compliance |
 |---|---|---|---|
-| `F-001-RQ-001` | Activation must not require editing tracked files; the glob covers any hook added later without a script change | The glob must resolve at least one file; if it does not, `chmod` fails while the script still exits 0 — exit status alone does not prove success | Grants execute permission to repository-controlled code, which is the intended mechanism; no compliance control exists in the repository |
+| `F-001-RQ-001` | The execute bit must travel with the code, so a clone is dispatchable without a mode change; the glob covers any hook added later without a script change | The index must report 100755 for all five files; the glob must resolve at least one file, and if it does not, `chmod` fails while the script still exits 0 — exit status alone does not prove success | Commits execute permission for repository-controlled code under one reviewable blob; no compliance control exists in the repository |
 | `F-001-RQ-002` | A relative value keeps working after the clone is moved | The value must name a directory present in the same commit | Causes Git to execute tracked scripts; the fixture itself applies no scoping |
 | `F-001-RQ-003` | The value must be absolute because Git execs the program directly | No existence check is performed; after relocating the clone Git reports `fatal: cannot exec '<old path>/.githooks/fsmon'` | Registers an executable outside `.git` for Git to run; no compliance control |
-| `F-001-RQ-004` | The command must be safe in every clone at every provisioning | Verification is `git config --local --get-all <key>` line count = 1 | Writes no secret; both keys are repository-local |
+| `F-001-RQ-004` | The command must be safe in every clone at every provisioning | Verification is `git config --local --get-all <key>` line count = 1 plus an empty `git status --porcelain` | Writes no secret; both keys are repository-local |
 | `F-001-RQ-005` | No installer, package manager, network fetch or privilege escalation may be introduced | `setup.sh` is stored 0644, so invocation is `sh setup.sh` (or `./setup.sh` after an explicit `chmod`) | Nothing is downloaded or elevated; no compliance control |
 
 ### 2.8.2 F-002 Requirements
@@ -696,37 +686,39 @@ Every acceptance criterion below is checkable by reading the tracked lines and r
 |---|---|---|---|
 | `F-006-RQ-001` | State the ticket and the subject under test | `readme.md` names `AINF-3190` and the subject "git hooks leaking the job environment" | Must-Have · Low |
 | `F-006-RQ-002` | State the single-purpose restriction | `readme.md` contains the instruction "Do not use for anything else." | Must-Have · Low |
+| `F-006-RQ-003` | State the one-time activation step, where to run it and what it targets | `readme.md` contains the instruction "Run sh setup.sh from the repository root once after cloning to activate the hooks in .githooks/", naming the command, the repository root as working directory and `.githooks/` as target | Should-Have · Low |
 
 | Req ID | Input Parameters | Output / Response | Performance · Data Requirements |
 |---|---|---|---|
-| `F-006-RQ-001` | None; static text | Four-line markdown file | No runtime cost; no data processed |
+| `F-006-RQ-001` | None; static text | Five-line markdown file (218 bytes) | No runtime cost; no data processed |
 | `F-006-RQ-002` | None; static text | Same file, restriction sentence | No runtime cost; no data processed |
+| `F-006-RQ-003` | None; static text | Same file, activation sentence on line 5 | No runtime cost; no data processed; the instruction is documentation only and no code reads it |
 
 | Req ID | Business Rules | Data Validation | Security · Compliance |
 |---|---|---|---|
 | `F-006-RQ-001` | Artefact and marker prefixes must remain consistent with the ticket named here | Text match on the file | Declares the authorised purpose of environment inspection; no formal compliance artefact |
 | `F-006-RQ-002` | The restriction is declarative only — nothing enforces it at run time | Text match on the file; no script reads or validates the readme | Bounds interpretation of the fixture; no licence file exists, so the repository grants no reuse terms |
+| `F-006-RQ-003` | The instruction must be sufficient for a reader to provision a fresh clone without reading the scripts, and must stay consistent with `setup.sh` lines 2–4 | Text match for `sh setup.sh`, "repository root" and `.githooks/`; nothing executes or validates the instruction | Discloses that repository-controlled hooks will be activated; no compliance control |
 
 ### 2.8.7 Requirement Index
 
 | Feature | Requirements | Must / Should / Could | Notes |
 |---|---|---|---|
-| `F-001` | `F-001-RQ-001` … `F-001-RQ-005` (5) | 4 / 1 / 0 | All provisioned by four lines of `setup.sh` |
+| `F-001` | `F-001-RQ-001` … `F-001-RQ-005` (5) | 4 / 1 / 0 | All provisioned by four lines of `setup.sh`; the execute bit itself is committed, so line 2 is a repair, not a grant |
 | `F-002` | `F-002-RQ-001` … `F-002-RQ-004` (4) | 3 / 1 / 0 | One line of each hook; the only Medium-complexity requirement is entry-point coverage (`F-002-RQ-002`) |
 | `F-003` | `F-003-RQ-001` … `F-003-RQ-004` (4) | 3 / 1 / 0 | One pipeline of three commands |
 | `F-004` | `F-004-RQ-001` … `F-004-RQ-004` (4) | 3 / 0 / 1 | Only Medium-complexity placement requirement is `F-004-RQ-002`; the Could-Have is the name prefix |
 | `F-005` | `F-005-RQ-001` … `F-005-RQ-004` (4) | 2 / 1 / 1 | Guarantee is conditional on a writable artefact target |
-| `F-006` | `F-006-RQ-001` … `F-006-RQ-002` (2) | 2 / 0 / 0 | Declarative only |
-| **Total** | **23** | **17 / 4 / 2** | No requirement rated High complexity; no automation exists to run them |
-
+| `F-006` | `F-006-RQ-001` … `F-006-RQ-003` (3) | 2 / 1 / 0 | Declarative only; the Should-Have states the activation command, its working directory and its target |
+| **Total** | **24** | **17 / 5 / 2** | No requirement rated High complexity; no automation exists to run them |
 
 ## 2.9 Feature Relationships
 
-Only relationships visible in the seven tracked files are recorded here. The repository contains no module system, no imports and no shared library, so the "components" are the shell scripts themselves and the Git facilities they attach to.
+Only relationships visible in the nine tracked paths are recorded here. The repository contains no module system, no imports and no shared library, so the "components" are the shell scripts themselves and the Git facilities they attach to.
 
 ### 2.9.1 Feature Dependency Map
 
-`F-001` is the prerequisite of every other feature: until it runs, hooks are mode 0644 and Git looks in `.git/hooks`, so nothing dispatches. Features `F-002` to `F-005` are not separate components at all — all four are properties of the one hook body, which exists as five byte-identical copies of a single blob.
+`F-001` is the prerequisite of every other feature: until it runs, Git looks in `.git/hooks`, so nothing dispatches — and because the hooks are committed mode 100755, the gate `F-001` opens is the two configuration keys alone, not the execute bit. Features `F-002` to `F-005` are not separate components at all — all four are properties of the one hook body, which exists as five byte-identical copies of a single blob.
 
 ```mermaid
 flowchart TD
@@ -736,19 +728,19 @@ flowchart TD
     F003["F-003 Environment identifier capture<br/>body line 3 pipeline"]
     F004["F-004 Artefact placement<br/>body line 3 redirection"]
     F005["F-005 Non-intrusive operation<br/>no conditionals, no exit"]
-    F006["F-006 Intent and use restriction<br/>readme.md"]
+    F006["F-006 Intent and use restriction<br/>readme.md lines 1-5"]
 
-    F001 -->|"chmod +x and core.hooksPath"| Body
+    F001 -->|"core.hooksPath and core.fsmonitor"| Body
     Body --> F002
     Body --> F003
     Body --> F004
     Body --> F005
     F003 -->|"sorted identifier stream"| F004
     F004 -->|"writable target keeps the exit status at 0"| F005
-    F006 -.->|"declares the authorised purpose"| F001
+    F006 -.->|"declares the authorised purpose; line 5 documents the activation step"| F001
 ```
 
-The chain has one ordering constraint worth stating explicitly: `F-003` produces the content that `F-004` places, so a placement failure destroys the evidence of an otherwise successful capture, while a capture failure leaves an empty or absent artefact but keeps the `F-002` diagnostic.
+The chain has one ordering constraint worth stating explicitly: `F-003` produces the content that `F-004` places, so a placement failure destroys the evidence of an otherwise successful capture, while a capture failure leaves an empty or absent artefact but keeps the `F-002` diagnostic. The `F-006` link is the only documented connection between the governance record and the provisioning feature: readme line 5 names the `sh setup.sh` command, its repository-root working directory and its `.githooks` target, which makes the readme the sole in-repository pointer to `F-001`.
 
 ### 2.9.2 Integration Points
 
@@ -761,6 +753,7 @@ The chain has one ordering constraint worth stating explicitly: `F-003` produces
 | Process standard error | `F-002` | One line per dispatch, delivered to the terminal or job log that ran Git | Hook body line 2 |
 | Work-tree top level | `F-004`, `F-005` | One plain-text artefact per hook, untracked, rewritten per dispatch; read by a consumer outside this repository | Observed `AINF3190-*.txt` files; `git status` reports them as untracked |
 | `.git/config` | `F-001` | Two repository-local keys written once per provisioning; consumed by every later Git command | `setup.sh` lines 3–4 |
+| Intent record | `F-006` → `F-001` | Readme line 5 states the provisioning command and its working directory; no code consumes it | `readme.md` line 5 |
 
 ### 2.9.3 Shared Components and Common Services
 
@@ -772,7 +765,6 @@ The chain has one ordering constraint worth stating explicitly: `F-003` produces
 | `AINF3190-` ticket prefix | `F-002`, `F-004`, `F-006` | The same literal appears in the marker, the artefact name and the readme heading, which is what ties the evidence to the stated intent |
 | POSIX utilities `env`, `cut`, `sort`, `basename`, plus `git` | All five hooks, identically | The fixture's only "common services"; there is no daemon, scheduler, logger, metric emitter or network client anywhere in the checkout |
 
-
 ## 2.10 Implementation Considerations
 
 Each feature is examined against the five dimensions the implementation imposes. Quantities given below were measured in a provisioned clone on a single host; none of them is a commitment, because the repository defines no timing, throughput or availability target.
@@ -781,11 +773,11 @@ Each feature is examined against the five dimensions the implementation imposes.
 
 | Dimension | Consideration | Evidence |
 |---|---|---|
-| Technical constraints | Must be invoked from the work-tree top level; the script is stored 0644, so invocation is `sh setup.sh`; requires a Git build that supports `core.hooksPath` and `core.fsmonitor`, plus write access to `.git/config` and to the hook files | `setup.sh` lines 1–4; `git ls-files -s` shows mode 100644 |
+| Technical constraints | Must be invoked from the work-tree top level; the script is stored 0644, so invocation is `sh setup.sh`; requires a Git build that supports `core.hooksPath` and `core.fsmonitor`, plus write access to `.git/config` and to the hook files | `setup.sh` lines 1–4; `git ls-files -s` shows 100755 for the five hooks and 100644 for `setup.sh` and `readme.md` |
 | Performance requirements | Three child processes per run, once per clone; indistinguishable from Git start-up cost | `chmod`, `pwd`, `git config` ×2 — no loops |
 | Scalability considerations | Provisioning is per clone with no fleet mechanism; the absolute `core.fsmonitor` value binds one clone to one filesystem location, so a copy or move needs the script run again | Observed `fatal: cannot exec '<old path>/.githooks/fsmon'` after relocating a provisioned clone |
-| Security implications | Grants every subsequent Git command the right to execute tracked code. With `core.filemode = true` the `chmod` also dirties the tree: `git status --porcelain` reports the five hooks as modified and a blanket commit records `100644 => 100755`. The absolute local path written into `.git/config` discloses host layout, but only locally | Observed mode-change commit and ` M .githooks/*` status entries |
-| Maintenance requirements | No error handling: run from a sub-directory the script exits 0 while `chmod` prints `cannot access '.githooks/*'`. History shows the `chmod` line added only in the second revision (`a9012e1`) and a duplicated block introduced there and removed in `b0f509d` — two fix-up commits with no test to catch either | `git show a9012e1 -- setup.sh`; `git show b0f509d -- setup.sh` |
+| Security implications | Grants every subsequent Git command the right to execute tracked code, and because the execute bit is committed at 100755 the grant sits in the same reviewable diff as the code it applies to. `chmod` on line 2 changes nothing in a normal clone, so provisioning leaves the tracked tree clean; a bit lost to a non-preserving transport is restored by that line. The absolute local path written into `.git/config` discloses host layout, but only locally | `git ls-files -s .githooks` reports 100755 for all five files; `git status --porcelain` reports no hook after `sh setup.sh` |
+| Maintenance requirements | No error handling: run from a sub-directory the script exits 0 while `chmod` prints `cannot access '.githooks/*'`. History shows the `chmod` line added only in the second revision (`a9012e1`), a duplicated block introduced there and removed in `b0f509d`, and the hook modes raised from 100644 to 100755 in `4ce5183` — three fix-up commits with no test to catch any of them | `git show a9012e1 -- setup.sh`; `git show b0f509d -- setup.sh`; `git show 4ce5183 --stat` |
 
 ### 2.10.2 F-002 Hook Dispatch Diagnostics
 
@@ -831,12 +823,11 @@ Each feature is examined against the five dimensions the implementation imposes.
 
 | Dimension | Consideration | Evidence |
 |---|---|---|
-| Technical constraints | Purely declarative: no script reads, prints or validates the readme, and there is no licence file to grant reuse terms | `readme.md` is not referenced by `setup.sh` or any hook |
-| Performance requirements | None | Four lines of markdown, 121 bytes |
-| Scalability considerations | Not applicable; the file describes one ticket and one purpose | Single heading and paragraph |
-| Security implications | This is the only in-repository evidence of authorised purpose. Cloned without it, five hook scripts that copy environment variable names to the repository root resemble data exfiltration rather than a probe | Readme text quoted in 2.7.1 |
+| Technical constraints | Purely declarative: no script reads, prints or validates the readme, and there is no licence file to grant reuse terms; the two `blitzy/documentation/` records are prose as well, so nothing consumes them at run time | `readme.md` is not referenced by `setup.sh` or any hook |
+| Performance requirements | None | Five lines of markdown, 218 bytes |
+| Scalability considerations | Not applicable; the file describes one ticket and one purpose | Single heading and a three-sentence paragraph |
+| Security implications | This is the only in-repository evidence of authorised purpose, and its line 5 is the only place a reader is told that provisioning grants repository-controlled code the right to execute. Cloned without it, five hook scripts that copy environment variable names to the repository root resemble data exfiltration rather than a probe | Readme text quoted in 2.7.1 |
 | Maintenance requirements | If the fixture is reused for another ticket, the identifier appears in the readme heading and in all five hook bodies, so both must move together; nothing enforces the restriction if they do not | `AINF3190` literal in `readme.md` and in five hook bodies |
-
 
 ## 2.11 Traceability Matrix
 
@@ -846,10 +837,10 @@ Every requirement traces to a specific line of a tracked file and to a check a r
 
 | Requirement | Implementation evidence | Verification anchor |
 |---|---|---|
-| `F-001-RQ-001` | `setup.sh` line 2 | `stat -c %a .githooks/*` reports 0755 for five files after `sh setup.sh` |
+| `F-001-RQ-001` | `setup.sh` line 2; the five hook index modes | `git ls-files -s .githooks` reports mode 100755 for five files at clone time; `stat -c %a .githooks/*` still reports 755 after `sh setup.sh`, and `git status --porcelain` reports no hook as modified |
 | `F-001-RQ-002` | `setup.sh` line 3 | `git config --local core.hooksPath` returns `.githooks` |
 | `F-001-RQ-003` | `setup.sh` line 4 | `git config --local core.fsmonitor` returns a real absolute path; `git status` creates `AINF3190-fsmon.txt` |
-| `F-001-RQ-004` | `setup.sh` lines 2–4 | `git config --local --get-all <key> \| wc -l` returns 1 after three runs |
+| `F-001-RQ-004` | `setup.sh` lines 2–4 | `git config --local --get-all <key> \| wc -l` returns 1 after three runs, with `git status --porcelain` empty |
 | `F-001-RQ-005` | `setup.sh` lines 1–4 | `sh setup.sh` runs with no arguments and no installation step |
 | `F-002-RQ-001` | hook line 2 | Captured stderr contains one `AINF3190 HOOK <name> ran` line per dispatch and stdout stays empty |
 | `F-002-RQ-002` | five files in `.githooks` | Artefact name set after checkout, commit and merge equals the five committed names |
@@ -869,30 +860,31 @@ Every requirement traces to a specific line of a tracked file and to a check a r
 | `F-005-RQ-004` | hook lines 1–3 | No `export`, `unset` or assignment in any body |
 | `F-006-RQ-001` | `readme.md` lines 1 and 3 | Text match for `AINF-3190` and the subject phrase |
 | `F-006-RQ-002` | `readme.md` line 4 | Text match for "Do not use for anything else." |
+| `F-006-RQ-003` | `readme.md` line 5 | Text match for the `sh setup.sh` invocation, "repository root" and ".githooks/" within one line |
 
 ### 2.11.2 Process and Specification Cross-References
 
 | Related artefact | What it establishes for these requirements | Documented in |
 |---|---|---|
 | Component and data flow flowchart | The provisioning → dispatch → marker → artefact path that `F-001` to `F-004` implement in sequence | 1.2.2 High-Level Description |
-| Feature dependency map | `F-001` as the gate on every other feature; `F-003` feeding `F-004`, and `F-004`'s writable target gating `F-005` | 2.9.1 Feature Dependency Map |
+| Feature dependency map | `F-001` as the gate on every other feature; `F-003` feeding `F-004`, `F-004`'s writable target gating `F-005`, and readme line 5 as the documented pointer from `F-006` to `F-001` | 2.9.1 Feature Dependency Map |
 | Dispatch matrix | Which entry points a given Git command reaches, and the double `reference-transaction` invocation behind `F-002-RQ-002` and `F-004-RQ-003` | 2.3.2 Description |
 | Success criteria and indicators | The measurable objectives these requirements serve — five of five hooks covered, one config entry per key, zero blocking incidents, zero value exposure | 1.2.3 Success Criteria |
 | In-scope and out-of-scope statements | The boundary these requirements must not cross: five entry points only, names only, no cleanup, no aggregation, no automated assertion | 1.3.1 and 1.3.2 |
 | Integration surfaces | The four Git-native integration points that `2.9.2` restates at requirement level | 1.2.1 Project Context |
 
-
 ## 2.12 Requirement Version Control, Assumptions and Constraints
 
 ### 2.12.1 Requirement Versions
 
-The repository carries no tags, no version file and no changelog, so the commit identifier is the only durable baseline for a version of these requirements. At the time of writing, `main`, `0112_01`, `origin/main`, `origin/0112_01` and `origin/HEAD` all resolve to commit `8bb92c7`, which makes that commit the single version of record.
+The repository carries no tags, no version file and no changelog, so the commit identifier is the only durable baseline for a version of these requirements. At the time of writing the refs have diverged: `0112_01`, `origin/0112_01` and `HEAD` resolve to `e77350b`, which makes that commit the single version of record, while `main`, `origin/main` and `origin/HEAD` remain at `8bb92c7` and `origin/blitzy-97c86802-3ae2-4d42-a366-1ff4e0230a87` sits at `e6d16a0`.
 
 | Version | Repository basis | Change to the requirement set |
 |---|---|---|
 | 1.0 | `8bb92c7`, branch `0112_01` | Initial baseline: features `F-001`–`F-006` and requirements `F-001-RQ-001` … `F-006-RQ-002` (23 in total) |
+| 1.1 | `e77350b`, branch `0112_01` (`e77350b` merges `41e6537`, `4ce5183`, `4eff8f5` and `e6d16a0`; `main` and `origin/main` still at `8bb92c7`) | `41e6537` adds the readme activation instruction, creating `F-006-RQ-003`; `4ce5183` moves the five hook index modes from 100644 to 100755, which re-states `F-001-RQ-001` and reverses constraint `C-09`; `4eff8f5` and `e6d16a0` add the two `blitzy/documentation/` records without changing any requirement. Requirement set: 24 in total |
 
-The requirement set is derived from the code, so its history is the code's history. Each group of requirements rests on a specific commit, and the two `setup.sh` fix-ups show that requirement content changed even though the file is four lines long.
+The requirement set is derived from the code, so its history is the code's history. Each group of requirements rests on a specific commit, and the fix-up commits show that requirement content changed even though `setup.sh` is four lines long.
 
 | Requirements affected | Commit | Effect on the requirement set |
 |---|---|---|
@@ -900,9 +892,13 @@ The requirement set is derived from the code, so its history is the code's histo
 | `F-001-RQ-001`, and the activation prerequisites of `F-002`–`F-005` | `a9012e1` | `chmod +x .githooks/*` added, making an executable hook state representable for the first time; the same commit left a duplicated four-line block at the end of the file |
 | No requirement change | `b0f509d` | Duplicated block removed, restoring a four-line script; behaviour unchanged from the intended state of `a9012e1` |
 | `F-002`–`F-005` for a given entry point | `28ae237`, `8415b67`, `569ea4d`, `13f5622`, `4e0247c` | One hook file per commit (`post-checkout`, `post-merge`, `reference-transaction`, `fsmon`, `post-commit`), all with the identical body |
-| `F-006-RQ-001`, `F-006-RQ-002` | `8bb92c7` | Readme added last, stating the ticket, the subject and the restriction |
+| `F-006-RQ-001`, `F-006-RQ-002` | `8bb92c7` | Readme added, stating the ticket, the subject and the restriction |
+| `F-006-RQ-003` | `41e6537` | A fifth readme line added, documenting the one-time `sh setup.sh` run, its repository-root working directory and its `.githooks` target |
+| `F-001-RQ-001` re-stated; `C-09` reversed | `4ce5183` | The five hook blobs re-recorded with index mode 100755, so the execute bit is committed with the code and provisioning no longer changes any mode |
+| No requirement change | `4eff8f5`, `e6d16a0` | Project guide and technical specification added under `blitzy/documentation/`; documentation only, read by no code |
+| No requirement change | `e77350b` | Merge commit that makes `41e6537`–`e6d16a0` reachable from `0112_01` |
 
-Change control rule for future revisions: a commit that adds or renames a hook file, alters the artefact path or name, introduces a conditional or explicit exit into a hook body, or changes the capture filter changes the requirement set and requires a new row in the version table above. Nothing in the repository enforces this, because there is no test, no expected-output fixture and no automated comparison.
+Change control rule for future revisions: a commit that adds or renames a hook file, alters the artefact path or name, introduces a conditional or explicit exit into a hook body, changes the capture filter, or changes the mode the hooks are committed with changes the requirement set and requires a new row in the version table above. Nothing in the repository enforces this, because there is no test, no expected-output fixture and no automated comparison.
 
 ### 2.12.2 Assumptions
 
@@ -916,7 +912,7 @@ Change control rule for future revisions: a commit that adds or renames a hook f
 | `A-06` | A captured value contains no newline | `cut -d= -f1` removes only the first field of each line, so a multi-line value leaves a continuation line in the artefact | `F-003-RQ-002` |
 | `A-07` | The clone is not moved between provisioning and use | `core.fsmonitor` stores an absolute path | `F-001-RQ-003` |
 | `A-08` | Artefacts are read, compared and deleted by a consumer outside this repository | No in-repository reader, assertion or cleanup exists; the readme restricts use | `F-004-RQ-003`, `F-006-RQ-002` |
-| `A-09` | File modes behave POSIXly and the work tree is not force-restored to the stored 0644 | The activation is a `chmod`, and the index stores the hooks at 100644 | `F-001-RQ-001` |
+| `A-09` | File modes behave POSIXly and the transport or checkout preserves the committed execute bit | The hooks are index mode 100755, so a clone starts executable; `setup.sh` line 2 repairs the bit only if a transport dropped it | `F-001-RQ-001` |
 | `A-10` | Locale settings are stable enough for the intended comparison | The pipeline does not pin `LC_ALL` or `LC_COLLATE` | `F-003-RQ-003` |
 
 ### 2.12.3 Constraints
@@ -931,11 +927,10 @@ Change control rule for future revisions: a commit that adds or renames a hook f
 | `C-06` | Provisioning must be idempotent and safe to repeat in every clone | `git config` single-value replace semantics | `F-001-RQ-004` |
 | `C-07` | The fsmonitor wiring is bound to the clone's absolute path | `$(pwd)` at provisioning time | `F-001-RQ-003`, `A-07` |
 | `C-08` | The non-intrusive guarantee holds only while the artefact target is writable | Hook status equals `sort`'s status; Git honours it for `reference-transaction` | `F-005-RQ-001` |
-| `C-09` | Provisioning dirties the tree when `core.filemode = true` | The `chmod` changes tracked modes | `F-001-RQ-001` |
+| `C-09` | Provisioning leaves the tracked tree clean, because the execute bit is committed rather than granted | The five hooks are index mode 100755, so line 2's `chmod` changes no mode and `git status --porcelain` stays empty | `F-001-RQ-001` |
 | `C-10` | No artefact is deleted, ignored or rotated by the fixture | No `.gitignore`, no removal logic in any hook | `F-004-RQ-003` |
 | `C-11` | No automated assertion exists; every requirement is verified manually | No tests, expected-output fixtures or comparison script in the checkout | All requirements in 2.11.1 |
 | `C-12` | The repository must not be used for anything other than ticket AINF-3190 | `readme.md` line 4 | `F-006-RQ-002` |
-
 
 ## 2.13 Requirement Priority, Complexity and Verification Conventions
 
@@ -945,17 +940,17 @@ The rubric introduced in 2.1.1 packs two scales into one table. This sub-section
 
 | Value | Criterion applied | Requirements with this value |
 |---|---|---|
-| Must-Have | A tracked line implements it, and without that line the feature fails its acceptance criteria | 17 of 23 |
-| Should-Have | Implemented, and its loss degrades evidence quality or diagnosability without preventing capture | 4 of 23 |
-| Could-Have | Implemented as a by-product of the chosen design, stated only to make it testable | 2 of 23 |
+| Must-Have | A tracked line implements it, and without that line the feature fails its acceptance criteria | 17 of 24 |
+| Should-Have | Implemented, and its loss degrades evidence quality or diagnosability without preventing capture | 5 of 24 |
+| Could-Have | Implemented as a by-product of the chosen design, stated only to make it testable | 2 of 24 |
 
 ### 2.13.2 Complexity Scale
 
 | Value | Criterion applied | Requirements with this value |
 |---|---|---|
-| Low | One shell command or one literal Git configuration write; no branching, no run-time resolution | 20 of 23 |
-| Medium | Behaviour depends on dispatch timing, dispatch multiplicity or run-time path resolution | 3 of 23 — `F-002-RQ-002`, `F-004-RQ-002`, and no others |
-| High | Would require cooperating components or services; none exists in this repository | 0 of 23 |
+| Low | One shell command or one literal Git configuration write; no branching, no run-time resolution | 22 of 24 |
+| Medium | Behaviour depends on dispatch timing, dispatch multiplicity or run-time path resolution | 2 of 24 — `F-002-RQ-002`, `F-004-RQ-002`, and no others |
+| High | Would require cooperating components or services; none exists in this repository | 0 of 24 |
 
 ### 2.13.3 Verification Method
 
@@ -963,35 +958,33 @@ No requirement has an automated check: the checkout contains no test file, no ex
 
 | Verification class | Method | Requirements covered |
 |---|---|---|
-| Static inspection | Read the six tracked scripts and confirm presence or absence of the cited construct | `F-001-RQ-002`, `F-001-RQ-003`, `F-001-RQ-005`, `F-002-RQ-003`, `F-002-RQ-004`, `F-003-RQ-004`, `F-005-RQ-003`, `F-005-RQ-004`, `F-006-RQ-001`, `F-006-RQ-002` |
+| Static inspection | Read the six tracked scripts and the five-line readme, and confirm presence or absence of the cited construct | `F-001-RQ-002`, `F-001-RQ-003`, `F-001-RQ-005`, `F-002-RQ-003`, `F-002-RQ-004`, `F-003-RQ-004`, `F-005-RQ-003`, `F-005-RQ-004`, `F-006-RQ-001`, `F-006-RQ-002`, `F-006-RQ-003` |
 | Provisioned-clone execution | Run `sh setup.sh` from the top level, then perform checkout, commit and merge and read the results | `F-001-RQ-001`, `F-001-RQ-004`, `F-002-RQ-001`, `F-002-RQ-002`, `F-004-RQ-001`–`F-004-RQ-003`, `F-005-RQ-001` |
 | Text assertion on artefacts | `grep -c '='` must return 0, `sort -c` must succeed, and the artefact name set must equal the five hook names | `F-003-RQ-001`–`F-003-RQ-003`, `F-004-RQ-004` |
 | Fault injection | Replace `git` with a failing stub, make the work-tree top level mode 0555, relocate a provisioned clone, and invoke `setup.sh` from a sub-directory | `F-005-RQ-002`, and the evidence for constraints `C-07`, `C-08`, `C-09` and assumption `A-04` |
 
-The minimal reproducible check, in order: provision with `sh setup.sh` from the repository root; confirm `core.hooksPath`, `core.fsmonitor` and hook mode 0755; create a branch, commit and merge while capturing standard error; confirm five `AINF3190-*.txt` files and the expected markers; confirm zero `=` characters and `sort -c` success in each file; then remove the artefacts, because nothing else does.
-
+The minimal reproducible check, in order: provision with `sh setup.sh` from the repository root; confirm `core.hooksPath`, `core.fsmonitor` and hook mode 0755, which the index already carries; create a branch, commit and merge while capturing standard error; confirm five `AINF3190-*.txt` files and the expected markers; confirm zero `=` characters and `sort -c` success in each file; then remove the artefacts, because nothing else does.
 
 ### 2.13.4 Requirement Set Distribution
 
-The distribution below is authoritative; it corrects the per-value counts quoted in 2.13.1 and 2.13.2. Of the 23 requirements, exactly two are Medium complexity — `F-002-RQ-002` (entry-point coverage) and `F-004-RQ-002` (run-time top-level resolution) — and the remaining 21 are Low.
+The distribution below is authoritative; it corrects the per-value counts quoted in 2.13.1 and 2.13.2. Of the 24 requirements, exactly two are Medium complexity — `F-002-RQ-002` (entry-point coverage) and `F-004-RQ-002` (run-time top-level resolution) — and the remaining 22 are Low.
 
 | Scale | Value | Count | Requirements |
 |---|---|---|---|
 | MoSCoW | Must-Have | 17 | All requirements not listed in the other two rows |
-| MoSCoW | Should-Have | 4 | `F-001-RQ-005`, `F-002-RQ-004`, `F-003-RQ-004`, `F-005-RQ-002` |
+| MoSCoW | Should-Have | 5 | `F-001-RQ-005`, `F-002-RQ-004`, `F-003-RQ-004`, `F-005-RQ-002`, `F-006-RQ-003` |
 | MoSCoW | Could-Have | 2 | `F-004-RQ-004`, `F-005-RQ-004` |
-| Complexity | Low | 21 | — |
+| Complexity | Low | 22 | — |
 | Complexity | Medium | 2 | `F-002-RQ-002`, `F-004-RQ-002` |
 | Complexity | High | 0 | None: no cooperating component or service exists in the repository |
 
-Per feature, the totals are: `F-001` five requirements (4 Must, 1 Should), `F-002` four (3 Must, 1 Should), `F-003` four (3 Must, 1 Should), `F-004` four (3 Must, 1 Could), `F-005` four (2 Must, 1 Should, 1 Could), and `F-006` two (2 Must). These figures match the index in 2.8.7.
-
+Per feature, the totals are: `F-001` five requirements (4 Must, 1 Should), `F-002` four (3 Must, 1 Should), `F-003` four (3 Must, 1 Should), `F-004` four (3 Must, 1 Could), `F-005` four (2 Must, 1 Should, 1 Could), and `F-006` three (2 Must, 1 Should). These figures match the index in 2.8.7.
 
 ## 2.14 References
 
-- `readme.md` — the repository's only documentation (4 lines); establishes the ticket AINF-3190 subject, the single-purpose restriction behind `F-006`, and the `AINF3190-` prefix shared by every artefact and marker.
-- `setup.sh` — the sole provisioning entry point (4 lines); establishes `F-001` in full: the `chmod +x` step, the relative `core.hooksPath`, the absolute `$(pwd)`-derived `core.fsmonitor`, the absence of error handling, and the dependence on the caller's working directory.
-- `.githooks/` — the tracked hook directory activated by `core.hooksPath`; contains exactly the five probe scripts, which fixes the entry-point coverage requirement `F-002-RQ-002`.
+- `readme.md` — the fixture's intent record (5 lines, 218 bytes, blob `805cbab6903fcabb96bdf2b5206f51b0340a6b46`); establishes the ticket AINF-3190 subject, the single-purpose restriction behind `F-006`, the activation instruction behind `F-006-RQ-003`, and the `AINF3190-` prefix shared by every artefact and marker.
+- `setup.sh` — the sole provisioning entry point (4 lines, 118 bytes, blob `8c771c899774324ce7289db1ed10587f3a3ce794`); establishes `F-001` in full: the idempotent `chmod +x` step, the relative `core.hooksPath`, the absolute `$(pwd)`-derived `core.fsmonitor`, the absence of error handling, and the dependence on the caller's working directory.
+- `.githooks/` — the tracked hook directory activated by `core.hooksPath`; contains exactly the five probe scripts, which fixes the entry-point coverage requirement `F-002-RQ-002`, and all five are committed with index mode 100755, which is the basis of `F-001-RQ-001` and assumption `A-09`.
 - `.githooks/fsmon` — the fsmonitor probe; establishes the index-refresh-only dispatch observed for `fsmon` and the `warning: Empty last update token.` that follows from writing nothing to standard output.
 - `.githooks/post-checkout` — the probe dispatched on branch switches and checkouts.
 - `.githooks/post-commit` — the probe dispatched after each commit.
@@ -999,23 +992,23 @@ Per feature, the totals are: `F-001` five requirements (4 Must, 1 Should), `F-00
 - `.githooks/reference-transaction` — the probe dispatched on every reference update, including its double invocation per update and its status being the one hook status Git honours.
 - `.githooks/*` blob identity — all five files resolve to `acac0be9be8551cc7e27f1eb58a83d990ec57a5f`, which establishes the "one body, five names" relationship in 2.9.3 and the `basename "$0"` attribution in `F-002-RQ-003` and `F-004-RQ-001`.
 - `.git/config` — repository-local configuration written by `setup.sh`; establishes the two configuration keys, their values and the idempotency requirement `F-001-RQ-004`. As shipped it contains neither key, which shows provisioning has not been run in this checkout.
-- Git history — `5f71619`, `a9012e1`, `b0f509d` for the three `setup.sh` revisions; `28ae237`, `8415b67`, `569ea4d`, `13f5622`, `4e0247c` for the five hook files; `8bb92c7` for `readme.md` and for the requirement baseline in 2.12.1. No tags exist, so a commit identifier is the only version of record.
-- `git ls-files -s` index of the checkout — establishes stored mode 100644 for all seven files, the basis of constraints `C-09` and assumption `A-09`.
-- No external web sources were consulted; every statement in this section derives from the seven tracked files, the repository's Git metadata, and executions performed in provisioned scratch clones of this checkout.
-
+- `blitzy/documentation/Technical Specifications.md` and `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` — the two tracked Markdown records (index mode 100644); they carry no requirement and are read by no code, and their presence is why the checkout tracks nine paths rather than seven.
+- Git history — `5f71619`, `a9012e1`, `b0f509d` for the three `setup.sh` revisions; `28ae237`, `8415b67`, `569ea4d`, `13f5622`, `4e0247c` for the five hook files; `8bb92c7` for `readme.md` and for the 1.0 requirement baseline; `41e6537` for the readme activation line and `4ce5183` for the hook index modes, which together define version 1.1 at `e77350b`; `4eff8f5`, `e6d16a0` for the two documentation records and `e77350b` for the merge that makes all four reachable from `0112_01`. No tags exist, so a commit identifier is the only version of record, and `e77350b` is that version.
+- `git ls-files -s` index of the checkout — establishes the stored modes of the nine tracked paths: 100755 for the five hooks, 100644 for `setup.sh`, `readme.md` and the two documentation records. This is the basis of assumption `A-09` and of constraint `C-09`, which records that provisioning leaves the tracked tree clean.
+- No external web sources were consulted; every statement in this section derives from the nine tracked paths, the repository's Git metadata, and executions performed in provisioned scratch clones of this checkout.
 
 # 3. Technology Stack
 
 ## 3.1 Stack Overview and Selection Criteria
 
-The repository implements a four-layer stack, and every layer is inherited from the host rather than declared by the project. There is no manifest, no version file and no dependency declaration anywhere in the seven tracked files; the stack is therefore defined entirely by what the scripts invoke and what Git does when it runs them. Versions in the table below were read from the host that executed the verification described in 1.2.2 and 3.8.
+The repository implements a four-layer stack, and every layer is inherited from the host rather than declared by the project. There is no manifest, no version file and no dependency declaration anywhere in the nine tracked paths — the seven fixture paths plus the two `blitzy/documentation/` Markdown records; the stack is therefore defined entirely by what the scripts invoke and what Git does when it runs them. Of those nine paths, six are POSIX shell scripts (`setup.sh` and the five probes) and three are Markdown documents. Versions in the table below were read from the host that executed the verification described in 1.2.2 and 3.8.
 
 | Layer | Component | Verified version | Used by | Role in the system |
 |---|---|---|---|---|
 | Language and runtime | POSIX shell, `#!/bin/sh` (resolves to dash on the verified host) | dash 0.5.12-6ubuntu5+sec1 | `setup.sh` and all five hooks | Executes the provisioning logic and every probe body |
 | Platform and framework | Git | 2.43.0-1ubuntu7.4 | `git config` (×2 in `setup.sh`), `git rev-parse --show-toplevel` (in each hook), hook and fsmonitor dispatch | Supplies the hook dispatch framework, the repository-local configuration store, and work-tree path resolution |
-| Utility tier | GNU coreutils | 9.4-3ubuntu6.3 | `chmod`, `basename`, `env`, `cut`, `sort` (`pwd` is a shell builtin here) | Mode change, hook-name derivation, environment read, field cut, deterministic ordering |
-| Documentation | Markdown (plain text, never parsed by code) | not applicable | `readme.md` | Declares ticket intent and the use restriction |
+| Utility tier | GNU coreutils | 9.4-3ubuntu6.3 | `chmod`, `basename`, `env`, `cut`, `sort` (`pwd` is a shell builtin here) | Mode confirmation, hook-name derivation, environment read, field cut, deterministic ordering |
+| Documentation | Markdown (plain text, never parsed by code) | not applicable | `readme.md`, `blitzy/documentation/Technical Specifications.md`, `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` | `readme.md` declares the ticket intent, the use restriction and the activation step; the two documentation records restate the fixture for its readers and are read by no code |
 
 **Selection criteria.** Five constraints, each traceable to a repository fact, decided the stack; nothing outside them was admitted.
 
@@ -1024,7 +1017,7 @@ The repository implements a four-layer stack, and every layer is inherited from 
 | Zero installation at run time | `readme.md` restricts the repository to ticket AINF-3190 and 1.3.1 states "No external dependencies ... nothing may be installed or downloaded at run time" | Package managers, interpreters that are not part of a base POSIX host, vendored libraries |
 | Run in-band with Git's own dispatch | The probe's purpose is to observe the environment in which Git invokes hook code, so the code must be invoked by Git itself through `core.hooksPath` and `core.fsmonitor` | Wrappers, daemons, sidecar agents, re-executed interpreters |
 | POSIX-only portability | Every script carries `#!/bin/sh` and uses no construct outside the POSIX subset (see 3.2) | Bash-only syntax, Node/Python/Perl runtimes, platform-specific launchers |
-| No build or artefact stage | The tracked scripts are executed verbatim; `setup.sh` only changes modes and configuration | Compilers, transpilers, bundlers, container builds |
+| No build or artefact stage | The tracked scripts are executed verbatim; `setup.sh` only confirms modes and writes configuration | Compilers, transpilers, bundlers, container builds |
 | Observational neutrality | The only read is `env` in the hook body; the only writes are one file per hook and two configuration keys | Anything that would change the environment under measurement, such as an installed agent or an injected `LD_PRELOAD` |
 
 **Default stack not adopted.** The reference stack supplied with this task describes a networked application: cloud infrastructure, containers, a Python web service, an identity provider, a document database, an AI framework and three client platforms. None of those components has a counterpart in this repository, and each omission is evidenced by an absence recorded in 1.3.2 rather than by a preference.
@@ -1034,45 +1027,45 @@ The repository implements a four-layer stack, and every layer is inherited from 
 | AWS (cloud platform) | Not used | Nothing is hosted; the system's entire I/O is one text file per hook plus two `.git/config` keys, and no tracked file names any cloud API, SDK or endpoint |
 | Docker (containerization) | Not used | The fixture must observe the environment of the job that runs Git; measuring inside a purpose-built image would describe the image instead. No `Dockerfile`, `docker-compose*` or registry reference exists |
 | Terraform (infrastructure as code) | Not used | No infrastructure is provisioned; the only state written is repository-local Git configuration |
-| GitHub Actions (CI/CD) | Not used | No pipeline exists and nothing invokes `setup.sh` automatically; the 9-commit history contains no workflow file and no deleted path |
+| GitHub Actions (CI/CD) | Not used | No pipeline exists and nothing invokes `setup.sh` automatically; the 14-commit history contains no workflow file and no deleted path |
 | Python, Flask (backend) | Not used | There is no application, no HTTP surface and no process that outlives a Git invocation; the language actually present is POSIX shell |
 | Auth0 (authentication) | Not used | No identity flow exists; the clone's `credential.helper` is empty and `credential.interactive=false`, so no credential is ever requested or stored by the fixture |
 | MongoDB (database) | Not used | Persistence is a plain-text file written by shell redirection (3.6), with no driver, schema or query layer in the tree |
 | Langchain (AI framework) | Not used | No model, embedding or external inference call appears in any tracked file |
-| React + TypeScript, TailwindCSS | Not used | No front end, no build toolchain, no stylesheet; `readme.md` is the only non-script file |
+| React + TypeScript, TailwindCSS | Not used | No front end, no build toolchain, no stylesheet; the three tracked Markdown files are prose, and none of them is an interface asset or a build input |
 | React-Native, Swift, Kotlin, Objective-C, Electron | Not used | No client application and no platform-specific launcher; a native Windows shell is explicitly out of scope in 1.3.2 because activation depends on a POSIX shebang and `chmod` semantics |
 
 **Where the stack is pinned — and where it is not.** The only pinning is prose: 1.3.1 requires "modern Git with the reference-transaction hook", and 2.10.1 requires a Git build supporting `core.hooksPath` and `core.fsmonitor`. Because no manifest exists, the effective versions of Git, coreutils and the shell are whatever the executing host provides; 3.3 and 3.4 record which Git capabilities actually gate the system and what degrades when one is missing.
 
-
 ## 3.2 Programming Languages
 
-**Languages by component.** One programming language is present. All six executable files are POSIX shell scripts; the seventh tracked file is Markdown documentation that no code reads.
+**Languages by component.** One programming language is present. Six of the nine tracked paths are POSIX shell scripts; the remaining three are Markdown documents that no code reads.
 
 | Component | Files | Language | Interpreter | Index mode | How it is invoked |
 |---|---|---|---|---|---|
 | Provisioning bootstrap | `setup.sh` | POSIX shell (`#!/bin/sh`) | `/bin/sh` → dash | 100644 | Explicitly, as `sh setup.sh`, because the file is not executable as stored |
-| Probe hooks | `.githooks/fsmon`, `.githooks/post-checkout`, `.githooks/post-commit`, `.githooks/post-merge`, `.githooks/reference-transaction` | POSIX shell (`#!/bin/sh`), all five byte-identical at blob `acac0be9be8551cc7e27f1eb58a83d990ec57a5f` | `/bin/sh` → dash | 100644, raised to 0755 by `setup.sh` | By Git, as executables, once `core.hooksPath` and the executable bit are in place |
+| Probe hooks | `.githooks/fsmon`, `.githooks/post-checkout`, `.githooks/post-commit`, `.githooks/post-merge`, `.githooks/reference-transaction` | POSIX shell (`#!/bin/sh`), all five byte-identical at blob `acac0be9be8551cc7e27f1eb58a83d990ec57a5f` | `/bin/sh` → dash | 100755 as committed on every clone | By Git, as executables, once `core.hooksPath` and `core.fsmonitor` are in place; `setup.sh` line 2 restores the bit only if a transport dropped it |
 | Intent documentation | `readme.md` | Markdown (plain text) | None | 100644 | Never executed; not referenced by any script |
+| Technical specification record | `blitzy/documentation/Technical Specifications.md` | Markdown (plain text) | None | 100644 | Never executed; a prose description of the fixture |
+| Project guide record | `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` | Markdown (plain text) | None | 100644 | Never executed; a prose record of project status and remaining human tasks |
 
-No compiled language, no JavaScript/TypeScript, no Python, and no data-format file (JSON, YAML, TOML, INI) exists anywhere in the tree; the extension census of the whole checkout is five extensionless scripts, one `.sh` and one `.md`.
+No compiled language, no JavaScript/TypeScript, no Python, and no data-format file (JSON, YAML, TOML, INI) exists anywhere in the tree; the extension census of the whole checkout is five extensionless scripts, one `.sh`, and three `.md` files.
 
 **Interpreter evidence and constraints.** `/bin/sh` is a symlink to dash 0.5.12-6ubuntu5+sec1 on the verified host, and bash 5.2.21-2ubuntu4 is installed but unreachable through these scripts because every shebang names `/bin/sh`. Because that path is a POSIX-mandated shell rather than a specific implementation, the dialect in force is the POSIX subset: the same six files run under dash, bash invoked as `sh`, or any conforming shell. The host, not the repository, selects the implementation, which is why the scripts may never use a bashism.
 
 | Posix construct used | Location | Purpose | Constraint it imposes on future edits |
 |---|---|---|---|
 | Command substitution `$(...)` | `setup.sh` line 4 (`$(pwd)`); hook lines 2–3 (`$(basename "$0")`, `$(git rev-parse --show-toplevel)`) | Build the absolute fsmonitor path; derive hook identity; resolve the artefact directory | Nesting and quoting must stay valid under POSIX rules; no `$(...)` may contain an unquoted path with spaces |
-| Pipeline with three stages | Hook line 3: `env | cut -d= -f1 | sort` | Read the environment, cut at the first `=`, order the result | The script's exit status is the status of `sort`, so the pipeline's last stage governs whether Git sees a failure |
+| Pipeline with three stages | Hook line 3: `env \| cut -d= -f1 \| sort` | Read the environment, cut at the first `=`, order the result | The script's exit status is the status of `sort`, so the pipeline's last stage governs whether Git sees a failure |
 | Truncating redirection `>` and `>&2` | Hook line 3 (file) and line 2 (standard error) | Write the artefact and the dispatch marker on separate streams | Writes replace, never append, so no history exists per clone (3.6); the artefact is created or truncated before the pipeline runs |
 | Positional parameter `$0` | Hook lines 2–3 via `basename "$0"` | Identify the hook that fired | A renamed hook silently renames both its marker and its artefact |
-| Pathname expansion (globbing) | `setup.sh` line 2: `chmod +x .githooks/*` | Make every committed hook executable | The glob is resolved against the caller's working directory, the root cause of the sub-directory failure recorded in 1.2.1 and verified in 3.7 |
+| Pathname expansion (globbing) | `setup.sh` line 2: `chmod +x .githooks/*` | Confirm the executable bit on every committed hook, repairing it if it was lost | The glob is resolved against the caller's working directory, the root cause of the sub-directory failure recorded in 1.2.1 and verified in 3.7 |
 
 **Deliberately absent language features.** No function is defined, no loop, no conditional, no `set -e`, no `exit`, no array, no `local`, no `[[ ]]`, and nothing is sourced from another file. The consequence is compositional rather than stylistic: because the language has no module mechanism, shared behaviour is expressed by keeping the five hook files byte-identical (one Git blob), and identity is carried only by the file name. It also fixes the failure semantics described in 2.10.5 — a hook cannot reject a Git operation except by the incidental exit status of its final pipeline stage.
 
 **Two environment sensitivities implied by the language choice.** `sort` orders according to the inherited locale because nothing pins `LC_ALL`, so the artefact's line order is deterministic only for a fixed environment (2.10.3). `echo` in POSIX leaves backslash handling implementation-defined; the marker text contains no backslash, so the builtin and the external `/usr/bin/echo` agree on the output observed in the verification runs.
 
-
-## 3.3 Frameworks &amp; Libraries
+## 3.3 Frameworks & Libraries
 
 **Git is the only framework, and the choice is not discretionary.** The property under test is the environment Git hands to hook code, so the framework must be the Git binary that runs in the job — a wrapper, daemon or alternate VCS could not observe the same dispatch. Git supplies four services the repository depends on; no library is linked, imported or vendored.
 
@@ -1087,7 +1080,7 @@ No compiled language, no JavaScript/TypeScript, no Python, and no data-format fi
 
 | Git capability relied on | Where the repository depends on it | Observed behaviour on 2.43.0 | Effect if the capability is absent |
 |---|---|---|---|
-| `core.hooksPath` | `setup.sh` line 3 | `.githooks` accepted as a relative path; the tracked hooks executed after `chmod` | Git keeps looking only in `.git/hooks`, no hook fires, no evidence is produced |
+| `core.hooksPath` | `setup.sh` line 3 | `.githooks` accepted as a relative path; the tracked hooks executed, since the index already carries their execute bit | Git keeps looking only in `.git/hooks`, no hook fires, no evidence is produced |
 | `core.fsmonitor` in its program-path form | `setup.sh` line 4 | `.githooks/fsmon` executed on every Git command that consults the monitor; marker printed; Git emits `warning: Empty last update token.` | The fsmonitor entry point never fires and `AINF3190-fsmon.txt` never appears |
 | Boolean forms of `core.fsmonitor` | Not relied on — a compatibility hazard | `-c core.fsmonitor=false` and `-c core.fsmonitor=true` both suppressed the `fsmon` marker | Confirms the repository's absolute path, not a boolean, is what invokes the script |
 | `post-checkout`, `post-commit`, `post-merge` dispatch | The corresponding hook files | Marker emitted per matching operation (1.2.2) | Those names become inert |
@@ -1099,7 +1092,7 @@ No compiled language, no JavaScript/TypeScript, no Python, and no data-format fi
 
 - **A work tree, not a bare repository.** The artefact path comes from `git rev-parse --show-toplevel`; a bare repository has no top level to write to (1.3.1).
 - **A Git build carrying all five hook names plus the fsmonitor slot.** A build missing `reference-transaction` or external-fsmonitor support runs successfully while producing a strict subset of the evidence, so the shortfall is silent.
-- **`core.filemode = true`** (present in the clone's `.git/config`). The mandatory `chmod +x` therefore leaves the five hooks reported as modified, which 2.10.1 records as a side effect of provisioning.
+- **Committed execute bits honoured by the transport.** The five hooks are index mode 100755, so `chmod +x` on line 2 changes no mode and provisioning leaves `git status --porcelain` empty — 2.10.1 and constraint `C-09` record that clean-tree result. With `core.filemode = true` (present in the clone's `.git/config`) a checkout likewise restores 0755 rather than 0644; only a transport that discards the bit, such as archive extraction or a Windows checkout, makes line 2 load-bearing.
 - **`core.fsmonitorHookVersion` left unset.** The variable exists in 2.43.0 but the repository never writes it; because `fsmon` ignores its standard input and writes nothing to standard output, both query formats are tolerated — at the cost of the `Empty last update token.` warning on every consult (1.2.1).
 - **The program-path form of `core.fsmonitor` must persist.** A future Git release that resolved the value only as a boolean would stop invoking the script, so the absolute path written by `setup.sh` is a compatibility constraint rather than an implementation detail.
 - **Git on `PATH` for both phases.** `setup.sh` shells out to `git config`, and each hook shells out to `git rev-parse`, so an interactive shell or job step that omits Git from `PATH` fails at configuration time or at capture time respectively.
@@ -1108,7 +1101,7 @@ No compiled language, no JavaScript/TypeScript, no Python, and no data-format fi
 
 | Utility | Owning package (verified) | Function in the stack | Invoked at |
 |---|---|---|---|
-| `chmod` | `coreutils` 9.4-3ubuntu6.3 | Raises the five hooks to mode 0755 | `setup.sh` line 2 |
+| `chmod` | `coreutils` 9.4-3ubuntu6.3 | Confirms the committed mode 0755 on the five hooks and restores it only when a transport dropped it | `setup.sh` line 2 |
 | `basename` | `coreutils` | Derives hook identity from `$0` | Hook lines 2 and 3 (twice per dispatch) |
 | `env` | `coreutils` | Emits the inherited environment | Hook line 3 |
 | `cut` | `coreutils` | Keeps the field before the first `=` | Hook line 3 |
@@ -1116,10 +1109,9 @@ No compiled language, no JavaScript/TypeScript, no Python, and no data-format fi
 | `pwd` | Shell builtin in dash, `/usr/bin/pwd` in `coreutils` | Supplies the fsmonitor path prefix | `setup.sh` line 4, via `$(pwd)` |
 | `echo` | Shell builtin in dash | Writes the dispatch marker to standard error | Hook line 2 |
 
-
 ## 3.4 Open Source Dependencies
 
-**Declared dependencies: none.** There is no `package.json`, lockfile, `requirements.txt`, `pyproject.toml`, `Gemfile`, `go.mod`, `Cargo.toml`, `pom.xml`, `build.gradle`, `Makefile` or any other manifest in the checkout, and the 9-commit history has never contained one — the only seven paths ever created are `.githooks/{fsmon`, `post-checkout`, `post-commit`, `post-merge`, `reference-transaction}`, `readme.md` and `setup.sh`, and no path was ever deleted. The registry inventory is therefore empty; the distribution channel for the probe code is the Git repository itself, and the only third-party components are the host packages the scripts invoke.
+**Declared dependencies: none.** There is no `package.json`, lockfile, `requirements.txt`, `pyproject.toml`, `Gemfile`, `go.mod`, `Cargo.toml`, `pom.xml`, `build.gradle`, `Makefile` or any other manifest in the checkout, and the 14-commit history has never contained one — nine paths have been created in total: `.githooks/{fsmon`, `post-checkout`, `post-commit`, `post-merge`, `reference-transaction}`, `readme.md`, `setup.sh`, `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` and `blitzy/documentation/Technical Specifications.md`, and no path was ever deleted. The registry inventory is therefore empty; the distribution channel for the probe code is the Git repository itself, and the only third-party components are the host packages the scripts invoke.
 
 | Open-source component | Kind | Verified version | Registry or provider | Declared in repository | Constraint it must satisfy |
 |---|---|---|---|---|---|
@@ -1132,23 +1124,22 @@ No compiled language, no JavaScript/TypeScript, no Python, and no data-format fi
 
 | Capability | Minimum Git release | Basis |
 |---|---|---|
-| `core.hooksPath` ({2.9) | Upstream introduction of the key | Documented by the Git project; not verifiable from this checkout — the installed 2.43.0 accepts it |
-| `core.fsmonitor` as an external program path (2.16), with a boolean form recognised in later releases | Upstream introduction, then redefinition | Documented by the Git project; 2.43.0 accepts both forms, and only the path form reaches `.githooks/fsmon` (verified) |
+| `core.hooksPath` | Upstream introduction of the key | Documented by the Git project; not verifiable from this checkout — the installed 2.43.0 accepts it |
+| `core.fsmonitor` as an external program path, with a boolean form recognised in later releases | Upstream introduction, then redefinition | Documented by the Git project; 2.43.0 accepts both forms, and only the path form reaches `.githooks/fsmon` (verified) |
 | `reference-transaction` hook | 2.28 | Documented by the Git project; 2.43.0 dispatches it twice per reference update (verified) |
 
-**Supply-chain and licensing posture.** All executable code that the probe runs is in the repository — five 148-byte hooks and a four-line `setup.sh` — and nothing is downloaded, generated or fetched at run time, so the fixture adds no download surface of its own. The exposure it does carry is inverted: the host toolchain (Git, coreutils, the shell) is what executes tracked content, which is precisely the risk recorded in 2.10.5, where anyone able to commit to the branch can change what every subsequent Git command runs. No third-party source is copied into the tree, and no `LICENSE` file exists among the seven tracked files, so the terms under which this code may be reused are unspecified in-repository and bounded only by the restriction stated in `readme.md`.
-
+**Supply-chain and licensing posture.** All executable code that the probe runs is in the repository — five 148-byte hooks and a four-line `setup.sh` — and nothing is downloaded, generated or fetched at run time, so the fixture adds no download surface of its own. The exposure it does carry is inverted: the host toolchain (Git, coreutils, the shell) is what executes tracked content, which is precisely the risk recorded in 2.10.5, where anyone able to commit to the branch can change what every subsequent Git command runs. The only additions after the initial seven fixture paths are the two `blitzy/documentation/` Markdown records, which are prose and carry no executable content. No third-party source is copied into the tree, and no `LICENSE` file exists among the nine tracked paths, so the terms under which this code may be reused are unspecified in-repository and bounded only by the restriction stated in `readme.md`.
 
 ## 3.5 Third-Party Services
 
-**No third-party service is used at run time.** A scan of all seven tracked files for HTTP(S) URLs, `curl`, `wget`, API keys, tokens, authentication terms, cloud-provider names, database names, `ssh`, sockets, webhooks and monitoring products returned no match, and the only absolute paths in any tracked file are the six `#!/bin/sh` shebangs. The fixture's entire behaviour is local: it reads the environment it inherits, writes one text file per hook, and mutates two repository-local configuration keys.
+**No third-party service is used at run time.** A scan of the seven fixture paths — `setup.sh`, the five hooks and `readme.md` — for HTTP(S) URLs, `curl`, `wget`, API keys, tokens, authentication terms, cloud-provider names, database names, `ssh`, sockets, webhooks and monitoring products returned no match, and the only absolute paths in those files are the six `#!/bin/sh` shebangs. The two further tracked Markdown records under `blitzy/documentation/` are deliberately outside that scan: they are prose descriptions of the fixture and do contain such vocabulary (repository URLs, platform names and ticket references), but no code reads them, so they cannot introduce a service dependency. The fixture's entire behaviour is local: it reads the environment it inherits, writes one text file per hook, and mutates two repository-local configuration keys.
 
 | Service category | Used | Evidence of absence |
 |---|---|---|
-| External APIs / REST or GraphQL endpoints | No | No URL, hostname, port or HTTP client appears in any tracked file; no tracked file reads a network stream |
+| External APIs / REST or GraphQL endpoints | No | No URL, hostname, port or HTTP client appears in any of the seven fixture paths; no fixture path reads a network stream |
 | Authentication or identity provider (Auth0 or equivalent) | No | The clone's `.git/config` sets an empty `credential.helper`, `credential.interactive=false` and `core.askpass=echo`, so no credential prompt or helper is consulted; the scripts record variable *names* only, so no credential value is ever captured |
 | Monitoring, APM or telemetry (Datadog, Sentry or equivalent) | No | The only observability is the `AINF3190 HOOK <name> ran` marker on standard error (2.10.2) and the local artefact files (3.6); nothing is shipped anywhere |
-| Cloud services (AWS, GCP, Azure, object storage, managed queues) | No | No SDK, credentials file, environment contract or endpoint is referenced; the fixture would function on an offline host |
+| Cloud services (AWS, GCP, Azure, object storage, managed queues) | No | No SDK, credentials file, environment contract or endpoint is referenced in any fixture path; the fixture would function on an offline host |
 | Message broker, cache service or scheduled job runner | No | Nothing is asynchronous; every hook body runs and exits inside the Git command that dispatched it |
 | Software-as-a-service integrations (issue trackers, chat, artifact stores) | No | The ticket identifier `AINF3190` is a hard-coded literal in file text and output, never a network call (2.10.2, 2.10.6) |
 
@@ -1156,8 +1147,7 @@ No compiled language, no JavaScript/TypeScript, no Python, and no data-format fi
 
 **Integration requirements arising from this.** Because there is no service endpoint, no credentials and no telemetry, adoption requires no account, key, endpoint configuration or egress allowance. The reverse is also true: the stack offers no external signal, so any monitoring, aggregation or alerting that a job needs around these probes must be supplied outside this repository, reading the artefacts or the job log (1.3.2, "Future phase considerations").
 
-
-## 3.6 Databases &amp; Storage
+## 3.6 Databases & Storage
 
 **No database, cache or storage service.** There is no DBMS, embedded database, key-value store, message queue or object store: no driver, connection string, schema or dependency for one exists in the tree, and the only persistence the code performs is a shell redirection to a file inside the working copy. The complete storage model is three artefacts.
 
@@ -1175,7 +1165,6 @@ No compiled language, no JavaScript/TypeScript, no Python, and no data-format fi
 
 **Retention, capacity and exposure.** Per clone the store is bounded at five files of environment-sized text, and because no `.gitignore` exists anywhere and no hook deletes anything, those files persist after the exercise, appear as `??` entries in `git status`, and can be committed — 2.10.4 records `git add -A` staging `AINF3190-fsmon.txt`. Files are created mode 0644, so on a shared host their identifier lists are readable by any local user, and nothing redacts or truncates them. Cleanup is manual and out of repository (1.3.2). No backup, replication, replication lag, durability target or recovery procedure applies, because no durable store is claimed: every artefact is a last-known-state scratch file whose value ends when it is read.
 
-
 ## 3.7 Development & Deployment
 
 **Development toolchain.** Nothing needs installing to work on this repository: the source files are five 148-byte shell scripts and a four-line provisioning script, and the only tools the edit-run-inspect loop requires are the ones the system already depends on.
@@ -1187,38 +1176,38 @@ No compiled language, no JavaScript/TypeScript, no Python, and no data-format fi
 | Verifying | Reading the `AINF3190-*.txt` artefacts and the markers on standard error | No test runner, expected-output fixture or comparison script exists (1.3.2); Git 2.43.0's `git hook run` could invoke a hook directly but the repository does not use it |
 | Debugging | Standard-error markers, artefact contents, and `git config --get` readback | 2.10.2 and 2.10.4 |
 
-**Build system: none, by construction.** Nothing is compiled, bundled or packaged. The only transformation applied to the checkout is the mode change and the two configuration writes performed by `setup.sh`, executed in the order below; because step 1 raises the executable bit that steps 2–3 then rely on, the sequence must not be reordered.
+**Build system: none, by construction.** Nothing is compiled, bundled or packaged. The only transformation applied to the checkout is the mode confirmation and the two configuration writes performed by `setup.sh`, executed in the order below. Step 1 is idempotent: the five hooks are committed mode 100755, so the `chmod` changes nothing on a clone that preserved the bit, and it is the two configuration writes of steps 2–3 that gate dispatch.
 
 | Step | Command | Effect | Prerequisite |
 |---|---|---|---|
-| 1 | `chmod +x .githooks/*` | All five hooks move from mode 0644 to 0755 | Working directory is the work-tree root; write permission on the hook files |
+| 1 | `chmod +x .githooks/*` | No mode change on a normal clone — all five hooks are already 0755 from the index; the line restores the bit only if a transport (archive extraction, Windows checkout, `core.fileMode=false`) dropped it | Working directory is the work-tree root; write permission on the hook files |
 | 2 | `git config core.hooksPath .githooks` | Git resolves hook lookups against the tracked directory (relative path) | Write access to `.git/config` |
 | 3 | `git config core.fsmonitor "$(pwd)/.githooks/fsmon"` | Git invokes `fsmon` as an external program from an absolute path captured now | Write access to `.git/config`; the path must remain valid for the clone's lifetime |
 
-**Provisioning characteristics, verified.** Three child processes run per invocation (`chmod`, the `pwd` substitution and two `git config` calls, with no loop), and the script is idempotent: two consecutive runs leave exactly one `core.hooksPath` entry (`.githooks`) and exactly one `core.fsmonitor` entry. There is no validation step, no argument parsing, no `set -e` and no error handling, so the exit status alone does not prove success.
+**Provisioning characteristics, verified.** Three child processes run per invocation (`chmod`, the `pwd` substitution and two `git config` calls, with no loop), and the script is idempotent: two consecutive runs leave exactly one `core.hooksPath` entry (`.githooks`), exactly one `core.fsmonitor` entry, and an unmodified tracked tree, because the execute bit is committed rather than granted. There is no validation step, no argument parsing, no `set -e` and no error handling, so the exit status alone does not prove success.
 
 | Failure mode | Observed result | Consequence for a deployment |
 |---|---|---|
-| Invoked from a sub-directory | Exit status 0; `chmod: cannot access '.githooks/*'` on standard error; hooks stay 0644; `core.fsmonitor` becomes `<clone>/.githooks/.githooks/fsmon` | Automation must change to the work-tree root first and must check the resulting configuration, not the exit code |
+| Invoked from a sub-directory | Exit status 0; `chmod: cannot access '.githooks/*'` on standard error; `core.fsmonitor` becomes a path under the sub-directory that does not exist, while the hooks keep their committed 0755 mode | Automation must change to the work-tree root first and must check the resulting configuration and the `chmod` diagnostic, not the exit code |
 | Provisioned clone relocated or renamed | `fatal: cannot exec '<old path>/.githooks/fsmon': No such file or directory` on every Git command | Either re-run `setup.sh` after any move, or treat the clone path as immutable |
-| `core.filemode = true` (present here) | The five hooks are reported as modified (` M .githooks/*`), and a blanket commit records `100644 => 100755` | Any "clean tree" gate must tolerate or pre-commit the mode change (2.10.1) |
+| `core.filemode = true` (present here) | No effect from provisioning: the modes are already 0755 in the index, so `git status --porcelain` stays empty and no mode-change commit is needed | A clean-tree gate can be enforced across provisioning (2.10.1, `C-09`) |
+| Committed bit lost in transit (archive extraction, Windows checkout, `core.fileMode=false`) | Git skips the hooks with `hint: ... ignored because it's not set as executable` until `setup.sh` line 2 restores the bit | The provisioning step is the repair; skipping it leaves the clone silent |
 | Artefact target not writable | `reference-transaction` aborts the reference update (`fatal: ref updates aborted by hook`, exit 128), while a failing `post-*` hook does not block | The one scenario in which the observer blocks a Git operation (2.10.5) |
 | `git` absent from `PATH` | Configuration or capture step fails outright; there is no fallback path | Git must be resolvable in the environment where hooks run |
 
-**Deployment and enablement model.** The repository *is* the deliverable: it is distributed by `git clone` (no package, image, binary or version artefact exists), and enablement is a manual per-clone step that nothing triggers automatically — no CI definition, no hook and no documentation invokes `setup.sh` (1.2.1, 1.3.2). Each clone therefore lives in one of two states: unprovisioned, producing no evidence at all, or provisioned, producing up to five artefacts.
+**Deployment and enablement model.** The repository *is* the deliverable: it is distributed by `git clone` (no package, image, binary or version artefact exists), and enablement is a manual per-clone step that no automation triggers — `readme.md` line 5 documents it, but no CI definition and no hook executes `setup.sh` (1.2.1, 1.3.2). Each clone therefore lives in one of two states: unprovisioned, producing no evidence at all even though its hooks are executable, or provisioned, producing up to five artefacts.
 
-**Containerization.** None exists: there is no `Dockerfile`, `docker-compose` file, registry reference or image definition in the tree or in the 9-commit history. The stack does not require one either — three host packages cover it — and any image adopted for automation must supply the prerequisites below and must run `setup.sh` from the work-tree root, because the absolute fsmonitor path is captured at setup time and survives only while the path is stable.
+**Containerization.** None exists: there is no `Dockerfile`, `docker-compose` file, registry reference or image definition in the tree or in the 14-commit history. The stack does not require one either — three host packages cover it — and any image adopted for automation must supply the prerequisites below, must run `setup.sh` from the work-tree root, and must carry the hooks' 0755 mode through the build context (or rely on line 2 to restore it), because the absolute fsmonitor path is captured at setup time and survives only while the path is stable.
 
-**CI/CD requirements.** No pipeline definition exists, so these are the obligations an adopting job inherits rather than repository features: provide a POSIX `/bin/sh` with Git and GNU coreutils on `PATH`; run `sh setup.sh` once from the work-tree root after checkout; avoid relocating the workspace afterwards; capture standard error so the dispatch markers survive; copy the artefacts out before the next dispatch of the same hook, since each dispatch overwrites them; and accept that the five hook files will appear modified as a result of provisioning.
+**CI/CD requirements.** No pipeline definition exists, so these are the obligations an adopting job inherits rather than repository features: provide a POSIX `/bin/sh` with Git and GNU coreutils on `PATH`; run `sh setup.sh` once from the work-tree root after checkout, as `readme.md` line 5 instructs; avoid relocating the workspace afterwards; capture standard error so the dispatch markers survive; and copy the artefacts out before the next dispatch of the same hook, since each dispatch overwrites them. Provisioning adds no working-tree change, so a clean-tree gate can remain in force across it.
 
 | Host prerequisite | Requirement | Verified host value | Failure symptom if unmet |
 |---|---|---|---|
 | Shell | A POSIX `/bin/sh` implementing the constructs in 3.2 | dash 0.5.12-6ubuntu5+sec1 | Scripts fail or behave differently under a non-conforming shell |
 | Git | A build supporting `core.hooksPath`, external `core.fsmonitor` and `reference-transaction` (3.4) | 2.43.0-1ubuntu7.4 | A silent subset of probes, or no probes at all |
 | Coreutils | `chmod`, `basename`, `env`, `cut`, `sort` on `PATH` | GNU coreutils 9.4-3ubuntu6.3 | Hooks fail at capture or setup fails at `chmod` |
-| Filesystem | A work tree with a writable top level and a writable `.git/config`; POSIX mode semantics | `core.filemode = true` | No artefacts, or provisioning that reports success without taking effect |
+| Filesystem | A work tree with a writable top level, a writable `.git/config`, POSIX mode semantics and a transport that preserves the committed execute bit | `core.filemode = true` | No artefacts, or provisioning that reports success without taking effect |
 | Platform | A POSIX-like host; native Windows `cmd`/PowerShell shells are out of scope (1.3.2) | Linux | Activation depends on a shebang and `chmod`, which those shells do not provide |
-
 
 ## 3.8 Integration Requirements and Version Compatibility
 
@@ -1279,7 +1268,6 @@ flowchart TD
 
 **Integration requirements for adoption.** A host satisfies the stack with four things: a POSIX `/bin/sh`, a Git build carrying the three gated capabilities, GNU coreutils on `PATH`, and a writable work tree whose path will not change after provisioning. Nothing else is needed — no image, no package install step, no credential, endpoint, network route or environment variable of the system's own.
 
-
 ## 3.9 References
 
 - `setup.sh` - the entire provisioning surface: `chmod +x .githooks/*`, `core.hooksPath = .githooks`, `core.fsmonitor = $(pwd)/.githooks/fsmon`; establishes the three provisioning steps, their ordering, the two configuration keys and the absence of error handling (3.1, 3.3, 3.7)
@@ -1288,29 +1276,29 @@ flowchart TD
 - `.githooks/post-commit` - probe for the commit entry point; its artefact was the one observed on the verified empty commit (3.2, 3.6)
 - `.githooks/post-merge` - probe for the merge entry point; confirms the `post-*` family is covered (3.3)
 - `.githooks/reference-transaction` - probe for reference updates; the only hook whose exit status Git honours, and the one dispatched twice per update (3.3, 3.8)
-- `.githooks/` - folder holding all five probes, every one mode 0644 in the index, which is why activation requires `setup.sh` (3.1, 3.7)
-- `readme.md` - four-line Markdown declaring the ticket AINF-3190, the subject under test ("git hooks leaking the job environment") and the use restriction that justifies the zero-dependency stack (3.1, 3.4)
+- `.githooks/` - folder holding all five probes, every one committed at index mode 100755, so the execute bit travels with the code and activation needs only the two configuration keys that `setup.sh` writes (3.1, 3.7)
+- `readme.md` - five-line, 218-byte Markdown declaring the ticket AINF-3190, the subject under test ("git hooks leaking the job environment"), the use restriction that justifies the zero-dependency stack, and the one-time activation command its line 5 documents (3.1, 3.4)
+- `blitzy/documentation/Technical Specifications.md` and `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` - the two tracked Markdown records that complete the nine-path census; prose only, executed by nothing, and the reason the documentation tier of the stack holds three files (3.1, 3.2)
 - `.git/config` - repository-local configuration read to establish the configuration surface: `core.filemode=true`, `core.askpass=echo`, empty `credential.helper`, `credential.interactive=false`, and the GitHub `remote.origin.url` used for clone only (3.5, 3.7)
-- Repository root (`""`) - the only two first-order children are `setup.sh` and `readme.md`; the root census and the absence of every manifest, lockfile, container and CI definition establish the "no declared dependencies" finding (3.1, 3.4)
-- Git history (`git log --all`, `git ls-files -s`, `git rev-list --objects --all`) - 9 commits, 7 paths ever created, zero deletions, no `.gitmodules`; establishes that no build, CI, container or dependency file has ever existed (3.4, 3.7)
+- Repository root (`""`) - the first-order tracked children are `.githooks/`, `blitzy/` (holding the two documentation records), `setup.sh` and `readme.md`; the root census and the absence of every manifest, lockfile, container and CI definition establish the "no declared dependencies" finding (3.1, 3.4)
+- Git history (`git log --all`, `git ls-files -s`, `git rev-list --objects --all`) - 14 commits, 9 paths ever created, zero deletions, no `.gitmodules`; establishes that no build, CI, container or dependency file has ever existed (3.4, 3.7)
 - [local] `git --version`, `git help --config`, `git hook run -h` on the verifying host - Git 2.43.0-1ubuntu7.4, with `core.hooksPath`, `core.fsmonitor` and `core.fsmonitorHookVersion` recognised (3.1, 3.3, 3.8)
 - [local] `dpkg -l` / `dpkg -S /usr/bin/{env,cut,sort,basename,chmod,pwd}` - package versions and ownership: coreutils 9.4-3ubuntu6.3, dash 0.5.12-6ubuntu5+sec1, bash 5.2.21-2ubuntu4, git 1:2.43.0-1ubuntu7.4 (3.3, 3.4, 3.7)
-- [local] Provisioned throwaway clones (`git clone`, `sh setup.sh`, `git status`, empty commit, relocation, sub-directory invocation) - verified hook dispatch (fsmon, reference-transaction ×2, post-commit), artefact sizes 308–350 bytes, configuration idempotency, and the three provisioning failure modes (3.6, 3.7, 3.8)
+- [local] Provisioned throwaway clones (`git clone`, `sh setup.sh`, `git status`, empty commit, relocation, sub-directory invocation) - verified hook dispatch (fsmon, reference-transaction ×2, post-commit), artefact sizes 308–350 bytes, configuration idempotency, the clean tracked tree after provisioning, and the three provisioning failure modes (3.6, 3.7, 3.8)
 - [web] Git project release history - upstream introduction versions for `core.hooksPath` (2.9), external-form `core.fsmonitor` (2.16) and the `reference-transaction` hook (2.28); cited as upstream guidance because the checkout cannot verify them (3.4, 3.8)
 - Cross-referenced sections of this specification: 1.2 System Overview (runtime sequence and integration surfaces), 1.3 Scope (dependency, integration and exclusion constraints), 2.10 Implementation Considerations (per-feature technical, security and maintenance bounds) — used as the authoritative statements the stack choices in this section are consistent with
-
 
 # 4. Process Flowchart
 
 ## 4.1 Workflow Model, Actors and Diagram Conventions
 
-The repository defines no service, endpoint, scheduler or background worker: its seven tracked files (`setup.sh`, `readme.md`, and the five byte-identical hook bodies in `.githooks/`) describe a fixture in which every workflow is a short, synchronous chain executed inside a single Git command on a single host. Two workflows exist in the literal sense — one provisioning run and the per-dispatch capture that follows every relevant Git command — and the rest of this section decomposes them into the journeys, decision points, failure paths and state changes the code actually produces.
+The repository defines no service, endpoint, scheduler or background worker: its nine tracked paths — the seven fixture paths (`setup.sh`, `readme.md`, and the five byte-identical hook bodies in `.githooks/`) plus two Markdown records under `blitzy/documentation/` that no code reads — describe a fixture in which every workflow is a short, synchronous chain executed inside a single Git command on a single host. Two workflows exist in the literal sense — one provisioning run and the per-dispatch capture that follows every relevant Git command — and the rest of this section decomposes them into the journeys, decision points, failure paths and state changes the code actually produces.
 
 ### 4.1.1 Actors, Systems and Boundaries
 
 | Actor or system | Role in the workflows | Evidence |
 |---|---|---|
-| Operator / job agent | The only human or automated caller. Runs `sh setup.sh` once from the work-tree top level, then issues ordinary Git commands. Holds whatever privileges the hook processes inherit | `setup.sh` lines 1–4; `readme.md` intent statement |
+| Operator / job agent | The only human or automated caller. Runs `sh setup.sh` once from the work-tree top level, then issues ordinary Git commands. Holds whatever privileges the hook processes inherit | `setup.sh` lines 1–4; `readme.md` line 5, which instructs the one-time run and names the repository root as the required working directory |
 | Git client process | Resolves `core.hooksPath` and `core.fsmonitor` from `.git/config`, execs the named hook for each event, and decides whether a hook's exit status matters (ignored for `post-*`, honoured for `reference-transaction`) | Observed dispatch of all five names; `git version 2.43.0` in this checkout |
 | Probe hook process | A `/bin/sh` process per dispatch executing `.githooks/<name>`: writes one stderr line, samples the environment, rewrites one artefact | Hook bodies lines 2–3 |
 | Repository-local configuration | `.git/config` keys `core.hooksPath = .githooks` and `core.fsmonitor = <clone>/.githooks/fsmon`; written once per provisioning and read by every later Git command | `setup.sh` lines 3–4 |
@@ -1318,7 +1306,7 @@ The repository defines no service, endpoint, scheduler or background worker: its
 | Work-tree top level | The artefact directory, resolved at dispatch time by `git rev-parse --show-toplevel`; the only write target of a hook | Hook line 3 redirection |
 | Reviewer / consumer outside the repository | Reads the stderr trace and the `AINF3190-*.txt` files, judges coverage and content, and deletes the residue. No in-repository consumer exists | No reader of the artefacts anywhere in the checkout |
 
-Three boundaries shape every diagram that follows. The **process boundary** separates the Git client from each hook process, and nothing crosses it except the inherited environment, the hook's exit status and its two output streams. The **tracked/untracked boundary** separates the probe code and `readme.md` from `.git/config` and the artefacts, which is why provisioning is required at all. The **work-tree boundary** is the edge of legitimate writes: the artefact path is derived from `git rev-parse --show-toplevel`, and when that substitution returns nothing the target collapses to `/AINF3190-<name>.txt`, outside the repository.
+Three boundaries shape every diagram that follows. The **process boundary** separates the Git client from each hook process, and nothing crosses it except the inherited environment, the hook's exit status and its two output streams. The **tracked/untracked boundary** separates the probe code, `readme.md` and the two `blitzy/documentation/` records from `.git/config` and the artefacts, which is why provisioning is required at all. The **work-tree boundary** is the edge of legitimate writes: the artefact path is derived from `git rev-parse --show-toplevel`, and when that substitution returns nothing the target collapses to `/AINF3190-<name>.txt`, outside the repository.
 
 ### 4.1.2 Diagram Conventions
 
@@ -1342,13 +1330,13 @@ flowchart LR
     ENV["Invoking environment<br/>NAME=value pairs"]
     CFG[".git/config<br/>core.hooksPath = .githooks<br/>core.fsmonitor = absolute path"]
     GIT["Git client process<br/>reads config, dispatches hooks"]
-    HOOKS[".githooks hook files<br/>five byte-identical bodies"]
+    HOOKS[".githooks hook files<br/>five byte-identical bodies<br/>committed mode 100755"]
     PROC["/bin/sh hook process"]
     MARK["stderr<br/>AINF3190 HOOK name ran"]
     ART["Work-tree top level<br/>AINF3190-name.txt"]
     REVIEW["Reviewer outside the repository"]
 
-    OP -->|"line 2: chmod +x .githooks/*"| HOOKS
+    OP -->|"line 2: chmod +x .githooks/* (idempotent)"| HOOKS
     OP -->|"lines 3-4: git config"| CFG
     CFG -->|"resolved at dispatch"| GIT
     OP -->|"git status / commit / checkout / merge"| GIT
@@ -1365,13 +1353,12 @@ flowchart LR
 
 | ID | Workflow | Trigger | Participants | Terminal outcome | Requirements |
 |---|---|---|---|---|---|
-| `W-1` | Provisioning | Operator runs `sh setup.sh` from the work-tree top level | Operator, shell, `chmod`, `git config` | Hooks executable, two config keys written, exit 0 | `F-001-RQ-001` … `F-001-RQ-005` |
+| `W-1` | Provisioning | Operator runs `sh setup.sh` from the work-tree top level | Operator, shell, `chmod`, `git config` | Hooks left at their committed 0755 mode, two config keys written, tracked tree unchanged, exit 0 | `F-001-RQ-001` … `F-001-RQ-005` |
 | `W-2` | Dispatch and evidence capture | Any Git command that Git routes to one of the five hook names | Git client, hook process, environment, work-tree top level | One stderr marker and one rewritten artefact per dispatch | `F-002`, `F-003`, `F-004`, `F-005` |
 | `W-3` | Reference-update event flow | `git commit`, `git checkout -b`, `git merge` moving a ref | Git's reference-transaction machinery, hook process | Two dispatches (prepared, committed) collapsing into one artefact | `F-002-RQ-002`, `F-004-RQ-003` |
 | `W-4` | Evidence review and cleanup | Reviewer inspects the clone after the exercise | Reviewer, terminal, the five artefacts | Coverage judgement, artefact deletion | `F-004-RQ-003`, `F-006-RQ-002` |
-| `W-5` | Failure detection and recovery | A hook write fails, a hook is not executable, or the clone moves | Operator, Git client, hook process | Git either continues or aborts; operator re-provisions or cleans up | `F-005-RQ-001`, `F-005-RQ-002` |
-| `W-6` | Intent and use-restriction gate | A reader or reviewer arrives in the clone | Reader, `readme.md` | Authorised use confirmed or the fixture rejected for other purposes | `F-006-RQ-001`, `F-006-RQ-002` |
-
+| `W-5` | Failure detection and recovery | A hook write fails, the committed execute bit was lost, or the clone moves | Operator, Git client, hook process | Git either continues or aborts; operator re-provisions or cleans up | `F-005-RQ-001`, `F-005-RQ-002` |
+| `W-6` | Intent and use-restriction gate | A reader or reviewer arrives in the clone | Reader, `readme.md` | Authorised use confirmed, the one-time activation step delivered, or the fixture rejected for other purposes | `F-006-RQ-001`, `F-006-RQ-002`, `F-006-RQ-003` |
 
 ## 4.2 Core Business Processes
 
@@ -1385,7 +1372,7 @@ The journey has five phases: obtain the clone, provision it, operate in it, obse
 flowchart TD
     S1["Clone the repository"]
     S2["Run sh setup.sh from the work-tree top level"]
-    P1["Two keys written to .git/config<br/>five hook files mode 0755"]
+    P1["Two keys written to .git/config<br/>five hook files already 0755 from the index<br/>tracked tree stays clean"]
     S3["Run Git commands"]
     S4{"Does the command reach a probed entry point?"}
     S5["Exec .githooks/name"]
@@ -1416,15 +1403,15 @@ flowchart TD
 
 **User touchpoints.** Exactly two: the single provisioning command (`sh setup.sh`, invoked with `sh` because the script is stored mode 0644) and, later, reading the terminal output and the artefact files. No other command, flag or configuration step exists, and nothing in the repository prompts, validates or reports progress.
 
-**System interactions.** `chmod` sets five mode bits; `git config` twice writes repository-local keys; Git execs a hook per event; each hook runs three shell commands (`echo`, `basename` inside it, the `env | cut | sort` pipeline, and `git rev-parse` inside it). The dependency chain matches 2.9.1: `F-001` activates the body, the body supplies `F-002`, `F-003`, `F-004` and `F-005`, and `F-003`'s identifier stream is what `F-004` places.
+**System interactions.** `chmod` confirms five mode bits that the index already carries, and changes none of them; `git config` twice writes repository-local keys; Git execs a hook per event; each hook runs three shell commands (`echo`, `basename` inside it, the `env | cut | sort` pipeline, and `git rev-parse` inside it). The dependency chain matches 2.9.1: `F-001` activates the body, the body supplies `F-002`, `F-003`, `F-004` and `F-005`, and `F-003`'s identifier stream is what `F-004` places.
 
 ### 4.2.2 W-1 Provisioning Process (F-001)
 
 ```mermaid
 flowchart TD
     P0(["Operator runs sh setup.sh"]) --> P1{"Invoked from the work-tree top level?"}
-    P1 -->|"yes"| P2["chmod +x .githooks/*<br/>five files become mode 0755"]
-    P1 -->|"no"| P2B["chmod prints cannot access .githooks/*<br/>hooks stay mode 0644"]
+    P1 -->|"yes"| P2["chmod +x .githooks/*<br/>no mode change: files already 0755"]
+    P1 -->|"no"| P2B["chmod prints cannot access .githooks/*<br/>committed mode 0755 remains"]
     P2 --> P3["git config core.hooksPath .githooks"]
     P2B --> P3
     P3 --> P4["git config core.fsmonitor $(pwd)/.githooks/fsmon"]
@@ -1437,14 +1424,14 @@ flowchart TD
 
 | Step | Business rule | Failure mode and its observable effect | Requirement |
 |---|---|---|---|
-| `chmod +x .githooks/*` | Activation must not require editing tracked files; the glob also covers hooks added later | Run from a sub-directory: `chmod: cannot access '.githooks/*': No such file or directory`, hooks remain 0644, and Git later ignores them with `hint: The '.githooks/<name>' hook was ignored because it's not set as executable.` | `F-001-RQ-001`, `F-001-RQ-005` |
+| `chmod +x .githooks/*` | Activation must not require editing tracked files, and must not dirty them either; the glob also covers hooks added later | Run from a sub-directory: `chmod: cannot access '.githooks/*': No such file or directory`, while the hooks keep the 0755 mode the index already gives them, so the damage is confined to the fsmonitor value below. Where a transport has dropped the bit, Git ignores the hooks with `hint: The '.githooks/<name>' hook was ignored because it's not set as executable.` until this line runs | `F-001-RQ-001`, `F-001-RQ-005` |
 | `git config core.hooksPath .githooks` | A relative value survives relocation of the clone | None observed; a relative `hooksPath` still resolved when a commit was issued from a sub-directory | `F-001-RQ-002` |
 | `git config core.fsmonitor "$(pwd)/.githooks/fsmon"` | The value must be absolute because Git execs it directly | From a sub-directory the value becomes `<clone>/deep/.githooks/fsmon`; every later command prints `fatal: cannot exec '<value>': No such file or directory`, and after relocation of a correctly provisioned clone the same message appears with the stale path | `F-001-RQ-003` |
-| Whole script | Must be idempotent and dependency-free | Three consecutive runs left one line per key and exited 0 each time; re-running rewrites the same values | `F-001-RQ-004` |
+| Whole script | Must be idempotent and dependency-free | Three consecutive runs left one line per key and exited 0 each time; re-running rewrites the same values and changes no tracked file | `F-001-RQ-004` |
 
 **Decision points.** Only one decision matters to the caller: whether the script was invoked from the work-tree top level. The script itself contains no conditional, no `set -e` and no argument parsing, so it cannot detect its own failure — the exit status is the exit status of the final `git config`, which succeeds even when the `chmod` that preceded it failed.
 
-**Side effect of a successful run.** With `core.filemode = true` (the setting in this checkout) the `chmod` itself dirties the tree: `git status --porcelain` reports the five `.githooks` files as ` M`, and `git add -A` would record `100644 => 100755` for each.
+**Side effect of a successful run.** None on the tracked tree: the five hooks are committed with index mode 100755, so `chmod +x` changes nothing and `git status --porcelain` reports no modification afterwards. With `core.filemode = true` (the setting in this checkout) that clean result holds by construction, because there is no 0644-to-0755 transition to record; a bit lost to a transport that discards modes is the only case in which the line writes anything, and it restores exactly the mode the index already specifies.
 
 ### 4.2.3 W-2 Dispatch and Evidence Capture (F-002, F-003, F-004)
 
@@ -1481,7 +1468,7 @@ flowchart TD
     R0(["Exercise finished; reviewer at the clone"]) --> R1["Count the artefact set"]
     R1 --> R2{"Five distinct names present?"}
     R2 -->|"yes"| R3["Coverage 5 of 5: every probed entry point fired"]
-    R2 -->|"no"| R4["Map missing names to the Git commands that never ran<br/>or to a failed provisioning run"]
+    R2 -->|"no"| R4["Map missing names to the Git commands that never ran<br/>or to an unprovisioned clone"]
     R3 --> R5["Check shape: no line contains = , lines are sorted"]
     R4 --> R5
     R5 --> R6{"Content name-only and ordered?"}
@@ -1490,7 +1477,7 @@ flowchart TD
     R7 --> R9["Copy artefacts out if a run-to-run comparison is needed"]
     R9 --> R10["Delete the artefact files"]
     R10 --> R11{"Blanket git add -A planned?"}
-    R11 -->|"yes"| R12["Stop: it stages the artefacts and the mode changes"]
+    R11 -->|"yes"| R12["Stop: it stages the artefacts"]
     R11 -->|"no"| R13(["Clone left as found, minus the artefacts"])
 ```
 
@@ -1500,21 +1487,20 @@ flowchart TD
 | Value exposure | `grep -c '=' AINF3190-*.txt` | `0` for every file | `F-003-RQ-002` |
 | Ordering | `sort -c AINF3190-*.txt` | No output, exit 0 | `F-003-RQ-003` |
 | Freshness | File modification times versus the Git commands issued | Each artefact advanced on its hook's last dispatch | `F-004-RQ-003` |
-| Residue | `git status --porcelain` | `??` entries for the artefacts, ` M` entries for the five hooks | `F-004-RQ-003`, `F-005-RQ-003` |
+| Residue | `git status --porcelain` | `??` entries for the artefacts only; the five hooks show no modification because their 0755 mode is committed | `F-004-RQ-003`, `F-005-RQ-003` |
 
-Both the comparison across runs and the deletion are manual: no `.gitignore` exists, no hook removes anything, and the artefacts persist at the work-tree top level until a human deletes them. Because `git add -A --dry-run` lists the five artefacts and the five mode-changed hooks, a blanket commit would carry both into the repository.
-
+Both the comparison across runs and the deletion are manual: no `.gitignore` exists, no hook removes anything, and the artefacts persist at the work-tree top level until a human deletes them. Because `git add -A --dry-run` lists the five artefacts — and none of the hooks, whose modes occupy no diff — a blanket commit would carry the evidence into the repository.
 
 ## 4.3 Integration Workflows
 
-The fixture integrates with four surfaces, all Git-native or filesystem-native: repository-local Git configuration, Git's hook dispatch, the invoking process's environment, and the work-tree top level. There is no network call, no credential, no message broker and no external service anywhere in the seven tracked files, so the integration workflows below cover the complete set of crossings in both directions.
+The fixture integrates with four surfaces, all Git-native or filesystem-native: repository-local Git configuration, Git's hook dispatch, the invoking process's environment, and the work-tree top level. There is no network call, no credential, no message broker and no external service anywhere in the seven fixture paths (the two tracked `blitzy/documentation/` records are prose and carry no integration of their own), so the integration workflows below cover the complete set of crossings in both directions.
 
 ### 4.3.1 Integration Surfaces and Data Flow
 
 | Crossing | Payload | Direction | Observed control |
 |---|---|---|---|
-| Operator → `.git/config` | `core.hooksPath = .githooks`, `core.fsmonitor = <clone>/.githooks/fsmon` | Outbound configuration | Repository-local scope only; no `--global` or `--system` write |
-| Operator → hook files | Mode bits `0644 → 0755` on five files | Outbound configuration | `chmod +x .githooks/*` |
+| Operator → `.git/config` | `core.hooksPath = .githooks`, `core.fsmonitor = <clone>/.githooks/fsmon` | Outbound configuration — the only outbound write provisioning performs | Repository-local scope only; no `--global` or `--system` write |
+| Operator → hook files | No mode change: the five files are committed at index mode 100755, so `chmod` writes nothing | Verification only — restores the bit if a transport discarded it | `chmod +x .githooks/*` |
 | Git client → hook process | `$0` (the hook path Git execs), hook-specific argv, hook-specific stdin, the inherited environment | Inbound dispatch | The bodies read only `$0` and the environment; argv and stdin are never referenced |
 | Invoking environment → hook process | `NAME=value` pairs, sampled once per dispatch | Inbound read-only | Reduced to names by `cut -d= -f1` before anything is written |
 | Hook process → stderr | `AINF3190 HOOK <basename of $0> ran` | Outbound diagnostic | One line per dispatch, emitted before the capture |
@@ -1661,11 +1647,10 @@ No batch processing sequence exists in this system: there is no scheduler, queue
 
 | Property | Observed behaviour | Evidence |
 |---|---|---|
-| Bulk operation | The only operation applied to more than one item is `chmod +x .githooks/*`, which touches all five hook files in a single command, plus a later-added hook without any script change | `setup.sh` line 2 |
+| Bulk operation | The only operation applied to more than one item is `chmod +x .githooks/*`, which addresses all five hook files in a single command — and changes none of them, since they are committed 0755 — plus a later-added hook without any script change | `setup.sh` line 2 |
 | Ordering | Git runs hooks sequentially within one command, so markers and artefact rewrites are serialized and interleaved in the order Git invokes them: `fsmon`, then `reference-transaction` twice, then the matching `post-*` | stderr sequence of a commit in a provisioned clone |
 | Aggregation | None. Each dispatch is independent and each artefact is last-write-wins, so N dispatches of one hook leave one file, not N records | Five artefacts after a full checkout/commit/merge cycle |
 | Parallelism | Only across clones: two provisioned clones share no state, write no shared location and coordinate nothing | No path outside the clone is written except the `/AINF3190-<name>.txt` collapse |
-
 
 ## 4.4 Flowchart Requirements and Validation Rules
 
@@ -1675,20 +1660,20 @@ This sub-section states what each diagram must contain, which business rules hol
 
 | Workflow | Start | End | Process steps | Decisions | System boundaries | User touchpoints | Error states and recovery | Timing |
 |---|---|---|---|---|---|---|---|---|
-| `W-1` Provisioning | `sh setup.sh` issued | Modes set, two keys written, exit 0 | `chmod`, `git config` ×2 | Invoked from the top level? Exit status trusted or state verified? | Shell ↔ filesystem (`.githooks` modes, `.git/config`) | Operator issues one command | `chmod` failure is silent to the caller; recovery is a re-run from the top level | ≈18 ms per run (4.4.6) |
+| `W-1` Provisioning | `sh setup.sh` issued | Modes unchanged at the committed 0755, two keys written, tracked tree clean, exit 0 | `chmod`, `git config` ×2 | Invoked from the top level? Exit status trusted or state verified? | Shell ↔ filesystem (`.githooks` modes, `.git/config`) | Operator issues one command | `chmod` failure is silent to the caller; recovery is a re-run from the top level | ≈18 ms per run (4.4.6) |
 | `W-2` Dispatch and capture | Any Git command reaching a probed entry point | Marker on stderr, artefact rewritten, Git continues | Marker, then `basename`/`env`/`cut`/`sort`, then `git rev-parse` and the redirect | Entry point reached? Top level resolved? Target writable? Which hook class failed? | Git client ↔ hook process ↔ work-tree top level | Operator sees the marker in the terminal or log | Capture failure keeps the marker; `reference-transaction` failure aborts the ref update | ≈6.75 ms per dispatch (4.4.6) |
 | `W-3` Reference-update event flow | Ref update requested | Update visible or aborted | Two dispatches, prepared then committed | Hook exit status after the prepared phase | Git reference machinery ↔ hook process | None directly | Non-zero status aborts the update; recovery is to restore target writability and retry the Git command | Two dispatches per update |
-| `W-4` Review and cleanup | Reviewer opens the clone | Coverage judged, artefacts deleted | Count names, check shape, check ordering, copy out, delete | Five names present? Any `=` line? Additive commit planned? | Work tree ↔ reviewer | Reviewer reads files and runs `git status` | Missing names imply a provisioning or command-coverage gap; recovery is a re-run or an added command | Manual, unbounded |
+| `W-4` Review and cleanup | Reviewer opens the clone | Coverage judged, artefacts deleted | Count names, check shape, check ordering, copy out, delete | Five names present? Any `=` line? Additive commit planned? | Work tree ↔ reviewer | Reviewer reads files and runs `git status` | Missing names imply an unprovisioned clone or a command-coverage gap; recovery is a re-run or an added command | Manual, unbounded |
 | `W-5` Failure detection and recovery | An error message, a missing artefact or an aborted command | Clone restored to a working state | Locate the failing layer, repair modes/config/permissions, re-run | Which layer failed: provisioning, dispatch, or target? | Operator ↔ Git ↔ filesystem | Operator reads `fatal:`, `hint:` and `chmod:` messages | Described in 4.5.4 | Diagnosed from messages; no retry automation |
 
 ### 4.4.2 Business Rules at Each Step
 
 | Step | Business rule | Requirement |
 |---|---|---|
-| Provisioning, `chmod` | Activation must not require editing tracked files; the glob covers hooks added later without a script change | `F-001-RQ-001` |
+| Provisioning, `chmod` | Activation must not require editing tracked files, and must not change their committed mode either; the glob covers hooks added later without a script change | `F-001-RQ-001` |
 | Provisioning, `core.hooksPath` | The hook directory must be tracked code, and a relative value keeps working after the clone moves | `F-001-RQ-002` |
 | Provisioning, `core.fsmonitor` | The value must be absolute because Git execs it directly, and it is bound to one filesystem location | `F-001-RQ-003` |
-| Provisioning, whole script | Re-provisioning must not accumulate configuration; a single value per key is required for any number of runs | `F-001-RQ-004` |
+| Provisioning, whole script | Re-provisioning must not accumulate configuration and must leave the tracked tree clean; a single value per key is required for any number of runs | `F-001-RQ-004` |
 | Dispatch, marker | The marker is the definitive proof that an entry point fired and must not be conditional on the capture succeeding | `F-002-RQ-001`, `F-002-RQ-003` |
 | Dispatch, coverage | Only genuine hook names are dispatched, so a new probe is added by committing a file with the same body under a hook name | `F-002-RQ-002` |
 | Capture | The environment is read once per dispatch and only names are persisted; a value must never reach disk, a log or a second process | `F-003-RQ-001`, `F-003-RQ-002` |
@@ -1700,13 +1685,13 @@ This sub-section states what each diagram must contain, which business rules hol
 | Non-intrusiveness | The probe must not change the outcome of the operation it measures, and it must be diagnosable when it fails | `F-005-RQ-001`, `F-005-RQ-002` |
 | Non-intrusiveness | No telemetry, upload, credential read or write outside the artefact path may be introduced | `F-005-RQ-003` |
 | Non-intrusiveness | The inherited environment must be left unmodified | `F-005-RQ-004` |
-| Intent | Artefact and marker naming must stay consistent with the ticket named in `readme.md` | `F-006-RQ-001`, `F-006-RQ-002` |
+| Intent | Artefact and marker naming must stay consistent with the ticket named in `readme.md`, and the activation step that file documents must stay consistent with `setup.sh` | `F-006-RQ-001`, `F-006-RQ-002`, `F-006-RQ-003` |
 
 ### 4.4.3 Data Validation Requirements
 
 | Validation | Method | Pass condition | Enforced by |
 |---|---|---|---|
-| Hook executability | `ls -l .githooks` after provisioning | Five files mode `-rwxr-xr-x` | Nothing — verified by the operator; Git's own `hint:` messages expose the failure |
+| Hook executability | `git ls-files -s .githooks` at clone time, `ls -l .githooks` after provisioning | Five files at index mode 100755, work-tree mode `-rwxr-xr-x`, unchanged by the provisioning run | Nothing — verified by the operator; Git's own `hint:` messages expose a lost bit |
 | Hook directory wiring | `git config --local --get core.hooksPath` | `.githooks` | Nothing |
 | fsmonitor wiring | `git config --local --get core.fsmonitor` | Absolute path ending `/.githooks/fsmon` that exists | Nothing; a stale value surfaces as `fatal: cannot exec ...` |
 | Config idempotency | `git config --local --get-all <key> \| wc -l` | `1` per key after any number of runs | Nothing |
@@ -1725,7 +1710,7 @@ The fixture has no authentication, no authorization decision and no identity con
 | Checkpoint | Who grants it | Consequence when withheld | Evidence |
 |---|---|---|---|
 | Write access to `.git/config` | Filesystem ownership of the clone | Provisioning fails; `git config` returns non-zero, but the script has no error handling, so earlier steps may already have applied | `setup.sh` lines 3–4 |
-| Write access to `.githooks` mode bits | Filesystem ownership of the tracked files | Hooks stay 0644 and Git ignores them with `hint: ... ignored because it's not set as executable.` | Observed |
+| Write access to the tracked files' mode bits | Filesystem ownership of the tracked files | Affects only a checkout whose mode bits were already lost: `chmod` then prints its access error and Git keeps skipping the hooks with `hint: ... ignored because it's not set as executable.` A normal clone needs no such access, because the 0755 mode is committed | Observed restore path; index mode 100755 |
 | Right to commit to the branch | Repository hosting policy, outside this repository | No effect on dispatch, but it is the control that decides *what* code Git will execute: because the hooks are tracked, anyone able to commit changes what runs on every clone that provisions | Five hook files tracked; blob `acac0be9…` |
 | Write access to the work-tree top level | Filesystem permissions on the work tree | Capture fails; `post-*` hooks are ignored, `reference-transaction` aborts the ref update | Observed `fatal: ref updates aborted by hook` |
 | Read access to the artefacts | File mode `0644` on the work-tree top level | Artefacts are world-readable on a shared host by default; nothing redacts or restricts them | `-rw-r--r--` observed |
@@ -1733,7 +1718,7 @@ The fixture has no authentication, no authorization decision and no identity con
 
 ### 4.4.5 Regulatory and Compliance Checks
 
-No regulatory framework, licence, retention rule or audit control is implemented in the repository. The only governance artefact is `readme.md`, which declares the ticket, the subject under test and the restriction "Do not use for anything else." That statement is declarative — no script reads, prints or validates it — so it constrains interpretation rather than behaviour. The one engineering control with a compliance effect is the name-only reduction in the capture pipeline: it is what allows the evidence to be circulated to security reviewers without carrying credential values. There is no licence file, so the checkout grants no reuse terms, and no audit trail exists beyond the stderr markers and the five overwritten files.
+No regulatory framework, licence, retention rule or audit control is implemented in the repository. The only governance artefact is `readme.md`, which declares the ticket, the subject under test, the restriction "Do not use for anything else" and the one-time activation command of its fifth line. That statement is declarative — no script reads, prints or validates it — so it constrains interpretation rather than behaviour. The one engineering control with a compliance effect is the name-only reduction in the capture pipeline: it is what allows the evidence to be circulated to security reviewers without carrying credential values. There is no licence file, so the checkout grants no reuse terms, and no audit trail exists beyond the stderr markers and the five overwritten files.
 
 ### 4.4.6 Timing and SLA Considerations
 
@@ -1749,10 +1734,9 @@ The repository defines no target, timeout, deadline or availability objective, a
 
 Two ordering constraints are timing constraints in the only sense the code enforces: the marker must be written **before** the capture starts, so a failed capture still leaves a diagnostic (`F-005-RQ-002`), and the capture must complete **before** Git decides whether to honour the hook's exit status. Both follow from the three-line body order and neither depends on wall-clock time.
 
-
 ## 4.5 Technical Implementation: State Management and Error Handling
 
-The fixture holds no in-memory state and no datastore. Its state is the mode bits of five files, two Git configuration values, and up to five plain-text files at the work-tree top level, all of which persist between commands. What follows describes how those items move between states, where each is written, and what happens when a write fails.
+The fixture holds no in-memory state and no datastore. Its state is the committed mode bits of five files, two Git configuration values, and up to five plain-text files at the work-tree top level, all of which persist between commands. What follows describes how those items move between states, where each is written, and what happens when a write fails.
 
 ### 4.5.1 State Model
 
@@ -1762,42 +1746,42 @@ stateDiagram-v2
     Unprovisioned --> Provisioned : sh setup.sh from the top level
     Unprovisioned --> PartiallyActive : sh setup.sh from a sub-directory
     PartiallyActive --> Provisioned : re-run from the top level
-    PartiallyActive --> HooksIgnored : chmod never applied
+    PartiallyActive --> HooksIgnored : the committed bit was already lost
     Provisioned --> EvidencePresent : Git command reaches a probed hook
     EvidencePresent --> EvidencePresent : later dispatch overwrites the same artefact
     Provisioned --> Relocated : clone moved or copied after provisioning
     Relocated --> Provisioned : re-run setup.sh in the new location
-    Provisioned --> HooksIgnored : mode bits lost by copy or archive
+    Provisioned --> HooksIgnored : mode bits lost by a copy, archive or Windows checkout
     HooksIgnored --> Provisioned : chmod +x .githooks
-    Provisioned --> DirtyWorkTree : chmod mode churn and untracked artefacts
+    Provisioned --> DirtyWorkTree : untracked artefacts written
     EvidencePresent --> DirtyWorkTree
-    DirtyWorkTree --> Provisioned : artefacts deleted, mode change committed or discarded
+    DirtyWorkTree --> Provisioned : artefacts deleted
     EvidencePresent --> RefUpdateAborted : reference-transaction target unwritable
     RefUpdateAborted --> EvidencePresent : target restored, Git command retried
 ```
 
 | State | Entry condition | Observable signal | Exit paths |
 |---|---|---|---|
-| `Unprovisioned` | A fresh clone, or `setup.sh` never run | `git config --get core.hooksPath` empty; five hook files mode 0644; no artefacts; a commit produces no markers | `Provisioned`, or `PartiallyActive` on a mislocated run |
-| `PartiallyActive` | `setup.sh` run from a sub-directory | Exit 0 from the script, `chmod: cannot access '.githooks/*'`, `core.fsmonitor` pointing at `<subdir>/.githooks/fsmon` | Re-run from the top level, or drift into `HooksIgnored` |
-| `Provisioned` | Modes 0755 and both keys present | `core.hooksPath = .githooks`, absolute `core.fsmonitor`, five hooks executable | `EvidencePresent` on the next probed Git command |
+| `Unprovisioned` | A fresh clone, or `setup.sh` never run | `git config --get core.hooksPath` empty; the five hook files are mode 0755 from the index but inert, because Git searches `.git/hooks`; no artefacts; a commit produces no markers | `Provisioned`, or `PartiallyActive` on a mislocated run |
+| `PartiallyActive` | `setup.sh` run from a sub-directory | Exit 0 from the script, `chmod: cannot access '.githooks/*'`, `core.fsmonitor` pointing at `<subdir>/.githooks/fsmon`; the hooks keep the committed 0755 mode | Re-run from the top level, or drift into `HooksIgnored` where the transport had already dropped the bit |
+| `Provisioned` | Both keys present, hooks executable from the index | `core.hooksPath = .githooks`, absolute `core.fsmonitor`, five hooks executable, tracked tree clean | `EvidencePresent` on the next probed Git command |
 | `EvidencePresent` | At least one hook has fired | One `AINF3190-<name>.txt` per fired hook; marker lines in stderr | `DirtyWorkTree`, `RefUpdateAborted` |
-| `DirtyWorkTree` | `core.filemode = true` and the `chmod` applied, or artefacts written | `git status --porcelain` reports ` M` for the five hooks and `??` for the artefacts | Artefact deletion, or a commit/checkout of the mode change |
+| `DirtyWorkTree` | Artefacts written at the work-tree top level | `git status --porcelain` reports `??` for the artefacts and nothing for the five hooks, whose 0755 mode is committed | Artefact deletion |
 | `Relocated` | The clone was moved after provisioning | `fatal: cannot exec '<old path>/.githooks/fsmon': No such file or directory` on every command consulting the fsmonitor; the other four hooks keep working through the relative `hooksPath` | Re-run `setup.sh` in the new location |
-| `HooksIgnored` | Hooks are not executable | `hint: The '.githooks/<name>' hook was ignored because it's not set as executable.`; no markers, no artefacts, Git exits 0 | `chmod +x .githooks` |
+| `HooksIgnored` | The committed execute bit was lost — archive extraction, a Windows checkout, or `core.fileMode = false` | `hint: The '.githooks/<name>' hook was ignored because it's not set as executable.`; no markers, no artefacts, Git exits 0 | `setup.sh` line 2 (`chmod +x .githooks`) restores the committed mode |
 | `RefUpdateAborted` | The artefact target could not be written inside `reference-transaction` | `cannot create <path>: Is a directory` (or a permission error) followed by `fatal: ref updates aborted by hook`, exit 128, no commit created | Restore writability and re-issue the command |
 
 ### 4.5.2 Data Persistence Points and Transaction Boundaries
 
 | Persisted item | Location | Write mechanism | Transaction boundary |
 |---|---|---|---|
-| Hook executability | Mode bits of the five `.githooks` files | `chmod +x .githooks/*` | One `chmod` process over the glob; a partial failure leaves some files mode 0644 |
+| Hook executability | Committed mode bits of the five `.githooks` files (index mode 100755) | `chmod +x .githooks/*`, which changes nothing on a clone that preserved the bit | One `chmod` process over the glob; on a clone whose transport dropped the bit it restores 0755 file by file, so a partial failure leaves some files below 0755 |
 | Hook directory wiring | `.git/config` key `core.hooksPath` | One `git config` process | Independent of the other two writes; nothing groups or rolls them back |
 | fsmonitor registration | `.git/config` key `core.fsmonitor` | One `git config` process | Written last, so an interruption before it leaves hooks active and the fsmonitor unregistered |
 | Evidence artefact | `<work-tree top level>/AINF3190-<hook>.txt` | Single `>` redirection: truncate, then write | No temporary file, no rename, no `fsync`; a reader can observe an empty or partial file, and a crash can leave a truncated artefact |
 | Marker | The stderr stream of the hook process | Shell `echo` | Not persisted by the fixture; durability depends entirely on whoever captures the stream |
 
-Provisioning has **no transaction boundary at all**. `setup.sh` runs three unrelated commands in sequence with no `set -e`, no verification and no rollback, so the intermediate state after one or two commands — hooks executable but Git still pointed at `.git/hooks`, or `hooksPath` set with no fsmonitor — is reachable and observable, and the script exits 0 in every case. Dispatch has no boundary either: the artefact write is a single shell redirection, and the only ordering guarantee is the line order inside the body, where the marker precedes the capture.
+Provisioning has **no transaction boundary at all**. `setup.sh` runs three unrelated commands in sequence with no `set -e`, no verification and no rollback, so the intermediate state after one or two commands — hooks still inert because `hooksPath` is unset, or `hooksPath` set with no fsmonitor — is reachable and observable, and the script exits 0 in every case. Dispatch has no boundary either: the artefact write is a single shell redirection, and the only ordering guarantee is the line order inside the body, where the marker precedes the capture.
 
 ### 4.5.3 Caching Requirements
 
@@ -1819,7 +1803,7 @@ There is no cache in this system, and the one cache slot the fixture occupies is
 | Fallback | Trigger | Result |
 |---|---|---|
 | Root-path collapse | `git rev-parse --show-toplevel` returns nothing (no work tree, no repository) | The artefact target becomes `/AINF3190-<name>.txt`; the write succeeds only if the process may write the filesystem root, and otherwise fails silently |
-| Git's own hook-skip | A hook file is not executable | Git ignores the hook, prints an `advice.ignoredHook` hint, and completes the command; the fixture produces no evidence and no marker |
+| Git's own hook-skip | A hook file is not executable — only possible where the committed bit was lost | Git ignores the hook, prints an `advice.ignoredHook` hint, and completes the command; the fixture produces no evidence and no marker |
 
 **Error notification flows.** Three channels, none of them owned by the fixture except the first:
 
@@ -1833,24 +1817,24 @@ There is no cache in this system, and the one cache slot the fixture occupies is
 
 | Symptom | Diagnosis | Recovery action |
 |---|---|---|
-| No markers, no artefacts, commit succeeds | Hooks not executable, or `core.hooksPath` unset | Re-run `sh setup.sh` from the work-tree top level; confirm modes are 0755 and the key is `.githooks` |
-| `chmod: cannot access '.githooks/*'` with exit 0 | Script run from a sub-directory | `cd` to the top level and re-run |
+| No markers, no artefacts, commit succeeds | Either configuration key is unset, or the committed execute bit was lost in a transport that discarded it | Re-run `sh setup.sh` from the work-tree top level; confirm both keys are set and that `git ls-files -s .githooks` still reports 100755 |
+| `chmod: cannot access '.githooks/*'` with exit 0 | Script run from a sub-directory | `cd` to the top level and re-run; the hook modes need no repair, but the fsmonitor value does |
 | `fatal: cannot exec '<path>/.githooks/fsmon': No such file or directory` | Clone moved, or the fsmonitor path was recorded from a sub-directory | Re-run `sh setup.sh` in the current location |
 | `fatal: ref updates aborted by hook` and a missing commit | Artefact target not writable from inside `reference-transaction` | Restore write permission at the work-tree top level (or remove the blocking path), then re-issue the Git command |
 | Commit succeeds but `AINF3190-post-commit.txt` is missing or stale | `post-*` failure is ignored by Git | Inspect the redirect error on stderr, fix the target, run any probed command again |
 | `warning: Empty last update token.` on every command | Expected; `fsmon` does not implement the fsmonitor protocol | None required — treat the warning as the proof that the fsmonitor was consulted |
-| Untracked artefacts and mode-changed hooks in `git status` | Normal residue of a provisioned, exercised clone | Delete the artefacts; commit or discard the mode change; never use `git add -A` unthinkingly |
+| Untracked artefacts in `git status` | Normal residue of a provisioned, exercised clone; the hook modes contribute nothing because 0755 is committed | Delete the artefacts; never use `git add -A` unthinkingly |
 
 ### 4.5.5 Error Handling Flowchart
 
 ```mermaid
 flowchart TD
-    F0(["Git command issued in a clone"]) --> F1{"Provisioned from the work-tree top level?"}
-    F1 -->|"no"| E1["chmod reports cannot access .githooks/*"]
-    E1 --> E2{"What does Git consult?"}
-    E2 -->|"hook dispatch"| E3["hint: hook ignored, not executable<br/>no marker, no artefact"]
-    E2 -->|"fsmonitor"| E4["fatal: cannot exec missing or stale path"]
-    F1 -->|"yes"| F5{"Clone moved since provisioning?"}
+    F0(["Git command issued in a clone"]) --> F1{"Both configuration keys set?"}
+    F1 -->|"no"| E0["Hooks stay inert: Git searches .git/hooks<br/>no marker, no artefact unless the bit was lost"]
+    F1 -->|"yes"| F2{"Provisioned from the work-tree top level?"}
+    F2 -->|"no"| E1["chmod reports cannot access .githooks/*<br/>fsmonitor path recorded under the sub-directory"]
+    E1 --> E4["fatal: cannot exec missing or stale path"]
+    F2 -->|"yes"| F5{"Clone moved since provisioning?"}
     F5 -->|"yes"| E4
     F5 -->|"no"| F6{"Marker written before capture?"}
     F6 -->|"yes, always by line order"| F7{"Artefact target writable?"}
@@ -1862,7 +1846,7 @@ flowchart TD
     AB --> R1["Restore target writability"]
     R1 --> R2(["Re-issue the Git command"])
     E4 --> R3["Re-run sh setup.sh from the top level"]
-    E3 --> R3
+    E0 --> R3
     R3 --> OK
 ```
 
@@ -1870,13 +1854,12 @@ flowchart TD
 
 | Failure | Trigger | Observed message | Hook exit | Git outcome |
 |---|---|---|---|---|
-| Hooks not executable | `setup.sh` run from a sub-directory, or mode bits lost | `hint: The '.githooks/<name>' hook was ignored because it's not set as executable.` | Not run | Command succeeds; no evidence |
+| Hooks not executable | The committed execute bit was lost — archive extraction, a Windows checkout, or `core.fileMode = false` | `hint: The '.githooks/<name>' hook was ignored because it's not set as executable.` | Not run | Command succeeds; no evidence until `setup.sh` restores the bit |
 | Stale fsmonitor path | Clone moved after provisioning, or `$(pwd)` captured from a sub-directory | `fatal: cannot exec '<path>/.githooks/fsmon': No such file or directory` | Not run | Command continues; no fsmon evidence |
 | Blocked `post-commit` artefact | Target path is a directory or read-only | `cannot create <path>: Is a directory` | 2 (status of `sort`) | Commit created, exit 0 |
 | Blocked `reference-transaction` artefact | Same | `cannot create <path>: Is a directory` then `fatal: ref updates aborted by hook` | 2 | Commit **not** created, exit 128 |
 | No work tree | Hook run outside a repository | `fatal: not a git repository` from `rev-parse`, then a write to `/AINF3190-<name>.txt` | 0 when the root is writable | Out-of-tree file, or a silent failure |
 | fsmonitor protocol unimplemented | Every fsmonitor consultation | `warning: Empty last update token.` | 0 | Full index scan; command succeeds |
-
 
 ## 4.6 Detailed Process Flows for Core Features
 
@@ -1888,7 +1871,7 @@ The provisioning flow is three writes in a fixed order with no verification. The
 
 ```mermaid
 flowchart LR
-    A["Operator at the work-tree top level"] --> B["Step 1: chmod +x .githooks/*"]
+    A["Operator at the work-tree top level"] --> B["Step 1: chmod +x .githooks/* (idempotent)"]
     B --> C["Step 2: git config core.hooksPath .githooks"]
     C --> D["Step 3: git config core.fsmonitor absolute path"]
     D --> E(["Exit 0; no verification step"])
@@ -1899,10 +1882,10 @@ flowchart LR
 
 | Step | Precondition taken for granted | Postcondition when it holds | Requirements |
 |---|---|---|---|
-| `chmod +x .githooks/*` | The glob resolves from the caller's directory | Five files mode 0755 | `F-001-RQ-001`, `F-001-RQ-005` |
+| `chmod +x .githooks/*` | The glob resolves from the caller's directory | No mode change: all five files are already 0755 from the index, so the line only restores the bit if a transport dropped it | `F-001-RQ-001`, `F-001-RQ-005` |
 | `core.hooksPath = .githooks` | `.git` is writable and the directory is committed | Git resolves hooks from the tracked directory | `F-001-RQ-002` |
 | `core.fsmonitor = $(pwd)/.githooks/fsmon` | The clone will not move, and the caller is at the top level | Git execs `fsmon` on every index-refresh consultation | `F-001-RQ-003` |
-| Repetition of all three | None | One value per key, unchanged by re-runs | `F-001-RQ-004` |
+| Repetition of all three | None | One value per key and an unchanged tracked tree, however many times it runs | `F-001-RQ-004` |
 
 ### 4.6.2 F-002 Hook Dispatch Diagnostics
 
@@ -2001,9 +1984,9 @@ This feature has no runtime flow: nothing in the checkout reads `readme.md`. Its
 
 ```mermaid
 flowchart TD
-    A(["Reader or reviewer opens the clone"]) --> B["readme.md names the ticket, the subject and the restriction"]
+    A(["Reader or reviewer opens the clone"]) --> B["readme.md names the ticket, the subject, the restriction and the one-time activation command"]
     B --> C{"Is the intended use this ticket's QA exercise?"}
-    C -->|"yes"| D["Provision the clone and exercise it (W-1, W-2)"]
+    C -->|"yes"| D["Provision the clone from the repository root and exercise it (W-1, W-2)"]
     C -->|"no"| E(["Use is outside the stated purpose; no licence grants reuse terms"])
     B -.->|"declarative: nothing reads or enforces this"| F(["No effect on any other flow"])
 ```
@@ -2012,7 +1995,7 @@ flowchart TD
 |---|---|---|
 | Ticket and subject under test | Ties the `AINF3190-` prefix in every marker and artefact name to an authorised purpose | `F-006-RQ-001` |
 | "Do not use for anything else." | Bounds interpretation of the fixture; not enforced | `F-006-RQ-002` |
-
+| "Run sh setup.sh from the repository root once after cloning to activate the hooks in .githooks/." | Delivers the third stated effect: the one-time command, its required working directory and its target directory, and points the reader from the governance record at the provisioning feature (`F-001`); nothing executes or validates it | `F-006-RQ-003` |
 
 ## 4.7 Diagram Index and Requirement Traceability
 
@@ -2038,7 +2021,7 @@ This index maps every diagram in the section to the workflow or feature it docum
 | `D-14` | F-003 capture pipeline | 4.6.3 | `F-003` | `F-003-RQ-001` … `F-003-RQ-004` | Detailed process flow |
 | `D-15` | F-004 placement decisions | 4.6.4 | `F-004` | `F-004-RQ-001` … `F-004-RQ-004` | Detailed process flow |
 | `D-16` | F-005 exit-status path | 4.6.5 | `F-005` | `F-005-RQ-001` … `F-005-RQ-004` | Error handling flowchart |
-| `D-17` | F-006 intent gate | 4.6.6 | `F-006` | `F-006-RQ-001`, `F-006-RQ-002` | Governance flow (declarative only) |
+| `D-17` | F-006 intent gate | 4.6.6 | `F-006` | `F-006-RQ-001` … `F-006-RQ-003` | Governance flow (declarative only) |
 
 ### 4.7.2 Requirement Coverage
 
@@ -2049,16 +2032,15 @@ This index maps every diagram in the section to the workflow or feature it docum
 | `F-003` | `F-003-RQ-001` … `F-003-RQ-004` | `D-4`, `D-6`, `D-14` |
 | `F-004` | `F-004-RQ-001` … `F-004-RQ-004` | `D-4`, `D-5`, `D-9`, `D-15` |
 | `F-005` | `F-005-RQ-001` … `F-005-RQ-004` | `D-2`, `D-11`, `D-16` |
-| `F-006` | `F-006-RQ-001`, `F-006-RQ-002` | `D-17` |
+| `F-006` | `F-006-RQ-001` … `F-006-RQ-003` | `D-17` |
 
-All 23 requirements in 2.8 appear in at least one diagram. Every decision diamond in this section corresponds to a branch that exists in the code or was directly observed: the provisioning location check, the work-tree resolution check, the write-permission check, the hook-class check, and the dispatch-reached check. No diagram introduces a branch the fixture does not have — in particular, none shows a retry, a queue, a network hop or an authorization decision, because the checkout contains none.
-
+All 24 requirements in 2.8 appear in at least one diagram. Every decision diamond in this section corresponds to a branch that exists in the code or was directly observed: the provisioning location check, the work-tree resolution check, the write-permission check, the hook-class check, and the dispatch-reached check. No diagram introduces a branch the fixture does not have — in particular, none shows a retry, a queue, a network hop or an authorization decision, because the checkout contains none.
 
 ## 4.8 References
 
-- `readme.md` — four-line intent statement that names ticket AINF-3190, the subject under test and the use restriction; the declarative basis of `F-006` and of `W-6`.
+- `readme.md` — five-line intent statement (218 bytes) that names ticket AINF-3190, the subject under test and the use restriction, and whose fifth line documents the one-time activation command from the repository root against `.githooks/`; the declarative basis of `F-006` (including `F-006-RQ-003`) and of `W-6`.
 - `setup.sh` — the three provisioning commands (`chmod +x .githooks/*`, `git config core.hooksPath .githooks`, `git config core.fsmonitor "$(pwd)/.githooks/fsmon"`), the entire `W-1` flow and `F-001`.
-- `.githooks/` — folder holding the five byte-identical hook bodies (md5 `56261703061837e3c94d26a19b08b473`) that implement `F-002` to `F-005`.
+- `.githooks/` — folder holding the five byte-identical hook bodies (md5 `56261703061837e3c94d26a19b08b473`), each committed at index mode 100755, that implement `F-002` to `F-005`.
 - `.githooks/fsmon` — the program registered as `core.fsmonitor`; source of the fsmon dispatch path, the empty-token warning and the `AINF3190-fsmon.txt` artefact.
 - `.githooks/post-checkout` — hook dispatched on branch switch; source of the `post-checkout` marker and artefact in `D-8`.
 - `.githooks/post-commit` — hook dispatched after a commit; source of the commit-path flow in `D-7` and of the exit-status observations in 4.5.6.
@@ -2066,10 +2048,10 @@ All 23 requirements in 2.8 appear in at least one diagram. Every decision diamon
 - `.githooks/reference-transaction` — the only hook whose exit status Git honours; source of `W-3`, `D-9` and the abort path `fatal: ref updates aborted by hook`.
 - `.git/config` — repository-local configuration inspected in this checkout, where `core.hooksPath` and `core.fsmonitor` are absent until provisioning and where the two keys appear after it.
 - `.git/hooks/` — contains only stock `*.sample` files, confirming that Git's default hook lookup location holds no probe code and that `core.hooksPath` is what redirects dispatch.
+- `blitzy/documentation/Technical Specifications.md` and `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` — the two tracked Markdown records; they take part in no workflow stage, appear in no diagram and are executed by nothing.
 - Work-tree top level (generated at run time) — the five `AINF3190-<hook name>.txt` artefacts, observed with 20–25 lines each and no `=` characters, untracked in `git status`.
 
 No web sources were consulted; every statement in this section rests on the tracked files above and on behaviour reproduced in disposable clones of this repository.
-
 
 # 5. System Architecture
 
@@ -2077,16 +2059,16 @@ No web sources were consulted; every statement in this section rests on the trac
 
 ### 5.1.1 System Overview
 
-**Architecture style.** The system is an **event-driven, process-per-event hook instrumentation layer installed onto the Git client**, provisioned by a one-shot imperative bootstrap. It has no server, no daemon, no library, no database and no network surface. Every architecture decision follows from two facts visible in the checkout: the whole system is seven tracked files (`setup.sh`, `readme.md`, and the five files under `.githooks/`), and the behaviour to be observed is the *surrounding job's* process environment as seen from inside a Git child process.
+**Architecture style.** The system is an **event-driven, process-per-event hook instrumentation layer installed onto the Git client**, provisioned by a one-shot imperative bootstrap. It has no server, no daemon, no library, no database and no network surface. Every architecture decision follows from two facts visible in the checkout: the whole fixture is seven tracked paths (`setup.sh`, `readme.md`, and the five files under `.githooks/`) inside a nine-path checkout whose remaining two paths are the prose records under `blitzy/documentation/`, and the behaviour to be observed is the *surrounding job's* process environment as seen from inside a Git child process.
 
 Structurally the system is two tiers that never run concurrently:
 
 | Tier | Trigger | Durability | Implementation |
 |---|---|---|---|
-| Control plane — provisioning | One explicit human or CI action per clone | Persistent: writes file modes and two `.git/config` keys | `setup.sh`, four lines of POSIX shell |
+| Control plane — provisioning | One explicit human or CI action per clone | Persistent: writes the two `.git/config` keys; the hook modes are already committed and need no write | `setup.sh`, four lines of POSIX shell |
 | Data plane — dispatch and capture | Every Git command Git decides to dispatch a hook for | Ephemeral process, persistent artefact | The five `.githooks/*` scripts, one Git blob `acac0be9be8551cc7e27f1eb58a83d990ec57a5f` |
 
-The architecture is **stateless and idempotent**. A dispatch is a fresh `/bin/sh` process that inherits no memory of earlier dispatches; the only carried state is what provisioning wrote into `.git/config` and what the previous dispatch of the same hook left in its artefact file. Re-running the bootstrap rewrites identical values, so provisioning converges rather than accumulates (verified: `git config --local --list` after `sh setup.sh` shows exactly one `core.hookspath` and one `core.fsmonitor` entry).
+The architecture is **stateless and idempotent**. A dispatch is a fresh `/bin/sh` process that inherits no memory of earlier dispatches; the only carried state is what provisioning wrote into `.git/config` and what the previous dispatch of the same hook left in its artefact file. Re-running the bootstrap rewrites identical values, so provisioning converges rather than accumulates (verified: `git config --local --list` after `sh setup.sh` shows exactly one `core.hookspath` and one `core.fsmonitor` entry, and `git status --porcelain` reports nothing).
 
 **Rationale for this style.** Three options existed for placing probe code where Git would run it; the choice is recorded in the repository's own history and layout.
 
@@ -2102,13 +2084,13 @@ The architecture is **stateless and idempotent**. A dispatch is a fresh `/bin/sh
 4. **Late binding of location.** The artefact directory is asked of Git at dispatch time (`git rev-parse --show-toplevel`), never hard-coded, so the artefact lands at the top level of whichever work tree runs the hook, independent of the issuing directory (verified from a nested sub-directory).
 5. **Observe, never interfere.** No hook body contains a conditional, `set -e`, `trap` or `exit`; the diagnostic marker is emitted before the capture begins. Every Git operation exercised with hooks active — `status`, `checkout -b`, `commit`, `merge --no-ff` — exited 0.
 6. **Degrade rather than fail.** The `fsmon` script does not implement Git's fsmonitor protocol, so Git warns `Empty last update token.` and falls back to a full index scan; the dispatch still occurs and its evidence is still written. The architecture tolerates a partially-conforming component instead of failing the operation.
-7. **Explicit, out-of-band provisioning.** Nothing in the repository invokes `setup.sh` — no CI definition, no hook, no documentation trigger. Activation is a deliberate operator action, which keeps an unprovisioned clone inert.
+7. **Explicit, out-of-band provisioning.** `readme.md` line 5 documents the one-time `sh setup.sh` run and its working directory, but nothing executes it: no CI definition and no hook invokes it. Activation is a deliberate operator action, which keeps an unprovisioned clone inert even though its hooks are already executable.
 
 **System boundaries.**
 
 | Boundary | Inside the system | Outside the system |
 |---|---|---|
-| Code | `setup.sh`, the five `.githooks/*` scripts (7 tracked files, 6 executable) | Git binary and its hook dispatcher; `/bin/sh` and the coreutils it calls (`chmod`, `pwd`, `env`, `cut`, `sort`, `basename`) |
+| Code | `setup.sh` and the five `.githooks/*` scripts (7 fixture paths within the 9 tracked paths; the five hooks are mode 100755 at rest, `setup.sh` is invoked as `sh setup.sh`) | Git binary and its hook dispatcher; `/bin/sh` and the coreutils it calls (`chmod`, `pwd`, `env`, `cut`, `sort`, `basename`); the two `blitzy/documentation/` prose records, which carry no architecture |
 | Configuration | Two repository-local keys written by the bootstrap | The rest of `.git/config`; global and system Git configuration |
 | Data | Up to five `AINF3190-<hook name>.txt` files at the work-tree top level; the sorted identifier lists inside them | The invoking job's environment block (read, never modified); any consumer that compares or asserts on the artefacts |
 | Process | The hook child process for the duration of one dispatch | The Git process that spawned it; the shell session that ran `setup.sh` |
@@ -2117,7 +2099,7 @@ The architecture is **stateless and idempotent**. A dispatch is a fresh `/bin/sh
 
 | ID | Interface | Direction | Contract observed |
 |---|---|---|---|
-| I-1 | Operator or CI runner → `setup.sh` | Inbound control | Invoked as `sh setup.sh` (file is stored mode 100644, not executable); must run from the work-tree top level; exit 0 |
+| I-1 | Operator or CI runner → `setup.sh` | Inbound control | Invoked as `sh setup.sh` (file is stored mode 100644, not executable); must run from the work-tree top level, as `readme.md` line 5 states; exit 0 |
 | I-2 | `setup.sh` → `.git/config` | Outbound write | Sets `core.hooksPath=.githooks` and `core.fsmonitor=<absolute>/ .githooks/fsmon`; idempotent |
 | I-3 | Git → hook process | Inbound event | Git executes the hook by path; supplies argv, stdin, the inherited environment and the work directory. Verified: `fsmon` received 2 arguments (protocol version `2`, empty token) |
 | I-4 | Hook → standard error | Outbound diagnostic | Fixed marker `AINF3190 HOOK <hook name> ran`, one per dispatch, emitted before capture |
@@ -2125,35 +2107,35 @@ The architecture is **stateless and idempotent**. A dispatch is a fresh `/bin/sh
 | I-6 | Hook ← process environment | Inbound read | `env` read once per dispatch, reduced to sorted identifiers, no value persisted |
 | I-7 | Evidence artefact → external consumer | Outbound consumption | Plain text, one identifier per line; read and judged outside this repository |
 
-Explicitly **outside** the system's scope: `pre-commit`, `commit-msg`, `pre-push`, `pre-rebase` and every receive-side hook (`.githooks` holds five names only); any assertion or comparison logic (no tests exist); any network, credential or third-party service call (none is referenced by any script).
+Explicitly **outside** the system's scope: `pre-commit`, `commit-msg`, `pre-push`, `pre-rebase` and every receive-side hook (`.githooks` holds five names only); any assertion or comparison logic (no tests exist); any network, credential or third-party service call (none is referenced by any of the seven fixture paths).
 
 ### 5.1.2 Core Components
 
 | Component Name | Primary Responsibility | Key Dependencies | Integration Points |
 |---|---|---|---|
-| **C-01 Activation bootstrap** (`setup.sh`) | Make the tracked hook suite executable and route Git's hook and fsmonitor lookups into it; the single entry point a user invokes | `/bin/sh`, `chmod`, `pwd`, `git config`; a work-tree top level as working directory | I-1 (invoked), I-2 (writes `.git/config`); consumes no input data |
-| **C-02 Probe hook suite** (`.githooks/fsmon`, `post-checkout`, `post-commit`, `post-merge`, `reference-transaction`) | On each dispatch, announce itself on standard error and rewrite its own artefact with the sorted environment identifiers | `/bin/sh`, `env`, `cut`, `sort`, `basename`, `git rev-parse`; the executable bit set by C-01 | I-3 (invoked by Git), I-4 (marker), I-5 (artefact write), I-6 (environment read) |
+| **C-01 Activation bootstrap** (`setup.sh`) | Confirm the committed execute bit on the tracked hook suite and route Git's hook and fsmonitor lookups into it; the single entry point a user invokes | `/bin/sh`, `chmod`, `pwd`, `git config`; a work-tree top level as working directory | I-1 (invoked), I-2 (writes `.git/config`); consumes no input data |
+| **C-02 Probe hook suite** (`.githooks/fsmon`, `post-checkout`, `post-commit`, `post-merge`, `reference-transaction`) | On each dispatch, announce itself on standard error and rewrite its own artefact with the sorted environment identifiers | `/bin/sh`, `env`, `cut`, `sort`, `basename`, `git rev-parse`; the execute bit committed with the hooks and restorable by C-01 | I-3 (invoked by Git), I-4 (marker), I-5 (artefact write), I-6 (environment read) |
 | **C-03 Repository-local configuration** (`.git/config` keys `core.hooksPath`, `core.fsmonitor`) | Persist the routing decision across Git invocations; the only durable state the system creates | Git's configuration reader; write access to `.git/config` | I-2 (written by C-01); read by C-04 on every command |
 | **C-04 Git dispatch layer** (`git`, observed 2.43.0) | External host runtime: selects which hooks fire, executes them as child processes, interprets their exit status | The invoked Git subcommand; a configured or default hook directory | I-3 to C-02; consumes C-03; carries the work-tree top level used by I-5 |
 | **C-05 Evidence artefact store** (`AINF3190-<hook name>.txt`, ≤5 files) | Hold the most recent capture per hook — the deliverable the ticket is measured on | A writable work-tree top level; the capture pipeline in C-02 | I-5 (written), I-7 (read externally) |
-| **C-06 Intent constraint record** (`readme.md`) | Record the ticket, the subject under test, and the prohibition on other use; the governing scope statement no code reads | None | None — documentation only; constrains how every other component may be used |
+| **C-06 Intent constraint record** (`readme.md`) | Record the ticket, the subject under test, the prohibition on other use, and the one-time activation instruction; the governing scope statement no code reads | None | None — documentation only; constrains how every other component may be used |
 
 **Critical considerations per component.**
 
 | Component | Critical consideration | Evidence |
 |---|---|---|
-| C-01 | Working-directory sensitive: the `chmod +x .githooks/*` glob and the `$(pwd)`-derived fsmonitor path resolve against the caller's directory, and the script still exits 0 when both are wrong | `setup.sh` lines 2 and 4; recorded in 1.2.1 and 2.10 |
+| C-01 | Working-directory sensitive: the `chmod +x .githooks/*` glob and the `$(pwd)`-derived fsmonitor path resolve against the caller's directory, and the script still exits 0 from a sub-directory, where the fsmonitor value is wrong | `setup.sh` lines 2 and 4; recorded in 1.2.1 and 2.10 |
 | C-01 | Stores a machine- and location-specific absolute path, so moving the clone breaks the fsmonitor entry while `core.hooksPath` keeps working | `.git/config` shows `core.fsmonitor=/tmp/hookprobe/.githooks/fsmon` after provisioning in the probe |
 | C-02 | `fsmon` is a protocol stub: it ignores its argv and writes nothing to standard output, so Git degrades to a full index scan and warns on every command | `warning: Empty last update token.` observed on `status`, `checkout` and `merge` |
 | C-02 | Exit status is that of the final `sort`; for `reference-transaction` a non-zero status aborts the reference update, the only path by which the fixture can block Git | 2.6.2 records `fatal: ref updates aborted by hook`, exit 128, when the top level was read-only |
 | C-03 | `.git/config` is per-clone and untracked: nothing in the repository records that provisioning happened | `.git/config` in the pristine checkout contains neither key |
 | C-04 | Git determines dispatch multiplicity — `reference-transaction` fires twice per ref update (prepared and committed), collapsing into one artefact by overwrite | Two `AINF3190 HOOK reference-transaction ran` lines per `commit`, `checkout -b` and `merge` |
 | C-05 | Artefacts are untracked and never cleaned; no `.gitignore` exists, and each dispatch truncates rather than appends, so there is no history | `git status` reports the files as untracked; file sizes 286–353 bytes across runs |
-| C-06 | Imposes a hard scope restriction: the fixture may not be reused for any other purpose | `readme.md`: "Do not use for anything else." |
+| C-06 | Imposes a hard scope restriction — the fixture may not be reused for any other purpose — and its line 5 is the only statement of how to activate the hooks | `readme.md`: "Do not use for anything else." and "Run sh setup.sh from the repository root once after cloning to activate the hooks in .githooks/." |
 
 ### 5.1.3 Data Flow Description
 
-**Provisioning flow (one-shot, control plane).** An operator or CI step runs `sh setup.sh` from the work-tree top level. The script resolves `.githooks/*` against the current directory and applies the executable bit to all five hooks; it then writes `core.hooksPath` as the relative path `.githooks` and `core.fsmonitor` as an absolute path built from `$(pwd)`. Both writes are repository-local, so the flow terminates inside `.git/config`. No data is read; nothing is emitted on success. The flow is idempotent, and its only outputs are five mode bits and two configuration values.
+**Provisioning flow (one-shot, control plane).** An operator or CI step runs `sh setup.sh` from the work-tree top level. The script resolves `.githooks/*` against the current directory and confirms the executable bit on all five hooks, which the index already records at 100755, so no mode changes; it then writes `core.hooksPath` as the relative path `.githooks` and `core.fsmonitor` as an absolute path built from `$(pwd)`. Both writes are repository-local, so the flow terminates inside `.git/config`. No data is read; nothing is emitted on success. The flow is idempotent, and its only outputs are two configuration values — no mode bit changes and no tracked file is modified.
 
 **Dispatch flow (per Git command, data plane).** Git reads `core.hooksPath` (C-03), determines which hook names the current operation requires, and executes each matching script by absolute path as a child process, passing argv, stdin, the inherited environment and the work directory. The hook emits its marker on standard error first, then runs the capture pipeline: `env` produces `NAME=VALUE` lines, `cut -d= -f1` keeps the leading field, `sort` orders the result, and the truncating redirection `>` writes it to `<working-copy top level>/AINF3190-<hook name>.txt`. The Git operation then continues under its normal rules, with the hook's exit status as its only influence.
 
@@ -2170,7 +2152,7 @@ Explicitly **outside** the system's scope: `pre-commit`, `commit-msg`, `pre-push
 
 ```mermaid
 flowchart LR
-    Op["Operator / CI<br/>sh setup.sh"] -->|"mode bits + 2 config keys"| Cfg[".git/config<br/>core.hooksPath, core.fsmonitor"]
+    Op["Operator / CI<br/>sh setup.sh"] -->|"2 config keys (modes already committed)"| Cfg[".git/config<br/>core.hooksPath, core.fsmonitor"]
     Cfg -->|"read on each command"| Git["Git dispatch layer"]
     Git -->|"fork + exec with argv, env, cwd"| Hook["Probe hook process<br/>one per dispatch"]
     Env["Inherited job environment<br/>(NAME=VALUE block)"] -->|"read via env"| Hook
@@ -2204,7 +2186,7 @@ flowchart LR
 | **POSIX shell and coreutils** (`/bin/sh`, `chmod`, `pwd`, `env`, `cut`, `sort`, `basename`) | Runtime dependency / platform | Synchronous in-process command invocation, one call per use | POSIX shell semantics, text on streams, process exit status |
 | **Invoking job or CI environment** | Evidence source | Read-only pull once per dispatch; nothing written back, no variable exported, unset or rewritten | Process environment block (`NAME=VALUE` strings) |
 | **Out-of-repository consumer** (human reviewer or external harness) | Downstream consumer | Pull: lists the artefact set and reads the files; no notification or callback | Plain text, one identifier per line, UTF-8, at the work-tree top level |
-| **Operator or CI runner invoking `sh setup.sh`** | Control plane | Explicit one-shot command per clone; no scheduled or automatic invocation exists | Command line; exit status 0 |
+| **Operator or CI runner invoking `sh setup.sh`** | Control plane | Explicit one-shot command per clone, documented in `readme.md` line 5; no scheduled or automatic invocation exists | Command line; exit status 0 |
 
 **SLA requirements for these integrations.**
 
@@ -2213,24 +2195,23 @@ flowchart LR
 | Git client → probe hooks | No dispatch latency budget and no availability target is defined anywhere in the repository; the design guarantee is non-interference — hooks must not change the operation's outcome | Absence of any timing configuration or test; F-005 in 2.6 |
 | Hook → work-tree artefact | Evidence exists after the dispatch iff the work-tree top level is writable; the only documented exception is `reference-transaction`, whose failed write aborts the reference update | Observed exit 0 for `status`/`checkout`/`commit`/`merge`; read-only top level produced `fatal: ref updates aborted by hook`, exit 128 (2.6.2) |
 | Hook → standard error | Exactly one marker line per dispatch, emitted before capture so it survives a failed write | Fixed first statement of every hook body |
-| Bootstrap → Git configuration | Idempotent: repeated runs leave one entry per key and exit 0 | Verified by comparing `git config --local --list` before and after |
+| Bootstrap → Git configuration | Idempotent: repeated runs leave one entry per key, an unmodified tracked tree, and exit 0 | Verified by comparing `git config --local --list` and `git status --porcelain` before and after |
 | Artifact → consumer | No freshness or completeness guarantee beyond last-dispatch: files are truncated in place with no timestamp, no append and no rotation | `>` redirection on hook line 3; artefact sizes varied (286–353 bytes) across runs |
 
-No external integration in this system carries a network protocol, credential, authentication token or third-party availability dependency: no file in the checkout performs a network request or contacts a service.
-
+No external integration in this system carries a network protocol, credential, authentication token or third-party availability dependency: none of the seven fixture paths performs a network request or contacts a service.
 
 ## 5.2 Component Details
 
 ### 5.2.1 C-01 Activation Bootstrap (`setup.sh`)
 
-**Purpose and responsibilities.** Converts a fresh clone into a provisioned clone in one command, and is the only component a user invokes directly. It has three responsibilities and no others: raise the executable bit on every file in the tracked hook directory, point Git's hook lookup at that directory, and register `fsmon` as the fsmonitor program.
+**Purpose and responsibilities.** Converts a fresh clone into a provisioned clone in one command, and is the only component a user invokes directly. It has three responsibilities and no others: confirm the executable bit that the tracked hook directory already carries, point Git's hook lookup at that directory, and register `fsmon` as the fsmonitor program.
 
 | Attribute | Detail |
 |---|---|
-| Source | `setup.sh`, four lines, 167 bytes, tracked as blob `8c771c899774324ce7289db1ed10587f3a3ce794`, mode 100644 |
+| Source | `setup.sh`, four lines, 118 bytes, tracked as blob `8c771c899774324ce7289db1ed10587f3a3ce794`, mode 100644 |
 | Technologies | POSIX shell (`#!/bin/sh`); the external commands `chmod`, `pwd` and `git config`; no framework, no dependency manifest |
 | Key interfaces | I-1 inbound: `sh setup.sh` from the work-tree top level. I-2 outbound: two repository-local `git config` writes. No arguments, no options, no stdin, no stdout |
-| Data persistence | Writes five file mode bits in the working tree and two keys in `.git/config`; holds no state of its own and creates no files |
+| Data persistence | Writes two keys in `.git/config`. The five hook mode bits are already 100755 in the index, so no mode changes and no tracked file is modified; the component creates no files and holds no state |
 | Failure signalling | None beyond tool exit status: the script emits no output on success and, critically, still exits 0 when `chmod` reports `cannot access '.githooks/*'` from a sub-directory |
 
 **Behaviour, line by line.**
@@ -2238,11 +2219,11 @@ No external integration in this system carries a network protocol, credential, a
 | Line | Statement | Architectural effect |
 |---|---|---|
 | 1 | `#!/bin/sh` | Binds the script to the POSIX shell dialect; the interpreter is selected by the host, not the repository |
-| 2 | `chmod +x .githooks/*` | Supplies the executable bit Git requires before it will run a hook; the glob resolves against the *caller's* directory, which is why the script must run from the top level |
+| 2 | `chmod +x .githooks/*` | Confirms the executable bit Git requires before it will run a hook. The bit is committed at 100755, so the line is an idempotent no-op on a normal clone and repairs only a mode a transport discarded; the glob resolves against the *caller's* directory, which is why the script must run from the top level |
 | 3 | `git config core.hooksPath .githooks` | Redirects hook lookup using a **relative** path, so the routing survives the clone being moved |
 | 4 | `git config core.fsmonitor "$(pwd)/.githooks/fsmon"` | Registers the fsmonitor program using an **absolute** path captured at provisioning time, so this wiring does not survive relocation |
 
-**Scaling considerations.** The bootstrap is per clone and has no coordination with any other clone, so provisioning scales linearly with clone count and requires no shared state. Its cost is constant and negligible (three external commands). Its scaling weakness is locational rather than volumetric: the absolute fsmonitor path binds one clone to one filesystem position, and the relative glob binds the invocation to one working directory. Repository history shows the script arrived without the `chmod` line (`5f71619`), gained it in `a9012e1` together with a duplicated copy of the whole block, and was corrected to its present four-line form in `b0f509d`.
+**Scaling considerations.** The bootstrap is per clone and has no coordination with any other clone, so provisioning scales linearly with clone count and requires no shared state. Its cost is constant and negligible (three external commands, of which the first changes nothing). Its scaling weakness is locational rather than volumetric: the absolute fsmonitor path binds one clone to one filesystem position, and the relative glob binds the invocation to one working directory. Repository history shows the script arrived without the `chmod` line (`5f71619`), gained it in `a9012e1` together with a duplicated copy of the whole block, was corrected to its present four-line form in `b0f509d`, and saw the hook modes it targets raised from 100644 to 100755 in `4ce5183`.
 
 ### 5.2.2 C-02 Probe Hook Suite (`.githooks/*`)
 
@@ -2250,7 +2231,7 @@ No external integration in this system carries a network protocol, credential, a
 
 | Attribute | Detail |
 |---|---|
-| Source | Five files, each 148 bytes and three lines; all identical, md5 `56261703061837e3c94d26a19b08b473`, one Git blob `acac0be9be8551cc7e27f1eb58a83d990ec57a5f`, stored 100644 |
+| Source | Five files, each 148 bytes and three lines; all identical, md5 `56261703061837e3c94d26a19b08b473`, one Git blob `acac0be9be8551cc7e27f1eb58a83d990ec57a5f`, stored 100755 |
 | Technologies | POSIX shell only; `echo`, `env`, `cut`, `sort`, `basename`, `git rev-parse`. No function, loop, conditional, `set -e`, `trap`, `exit`, array or sourcing |
 | Key interfaces | I-3 inbound: Git execs the file by path with argv, stdin, environment and cwd (argv and stdin are ignored). I-4 outbound: one marker line on stderr. I-5 outbound: one truncating file write. I-6 inbound: one read of the process environment |
 | Data persistence | Exactly one artefact per hook name at the work-tree top level, overwritten in place; the script keeps no other state |
@@ -2282,7 +2263,7 @@ No external integration in this system carries a network protocol, credential, a
 | Data persistence | Two keys: `core.hooksPath=.githooks` (relative) and `core.fsmonitor=<absolute>/ .githooks/fsmon` |
 | Configuration semantics | `core.hooksPath` routes the four `post-*`/`reference-transaction` hooks; `core.fsmonitor` routes `fsmon` by absolute path. The two are wired by different mechanisms, which is why a moved clone keeps producing four artefact types and silently stops producing the fifth |
 
-**Scaling considerations.** State is per clone and untracked, so every clone must be provisioned independently — a *N*-clone environment requires *N* executions of the bootstrap, and nothing verifies that any of them happened. Because the state lives outside version control, it does not travel with the repository: a clone is inert until provisioned, and its provisioning is invisible to review and to other clones.
+**Scaling considerations.** State is per clone and untracked, so every clone must be provisioned independently — a *N*-clone environment requires *N* executions of the bootstrap, and nothing verifies that any of them happened. Because the state lives outside version control, it does not travel with the repository: a clone produces no evidence until provisioned, and its provisioning is invisible to review and to other clones.
 
 ### 5.2.4 C-04 Git Dispatch Layer (`git`)
 
@@ -2319,7 +2300,7 @@ flowchart TD
     subgraph ControlPlane["Control plane - provisioning, one shot per clone"]
         Operator["Operator / CI runner"]
         Setup["C-01 setup.sh"]
-        Chmod["chmod +x .githooks/*"]
+        Chmod["chmod +x .githooks/* (confirms committed 0755)"]
         CfgWrite["git config core.hooksPath, core.fsmonitor"]
         Operator -->|"sh setup.sh from top level"| Setup
         Setup --> Chmod
@@ -2370,7 +2351,7 @@ The system has three observable life-cycle states per clone, plus the intra-disp
 stateDiagram-v2
     [*] --> Unprovisioned
     Unprovisioned --> Provisioned: "sh setup.sh from top level"
-    Unprovisioned --> Unprovisioned: "bootstrap skipped - clone stays inert"
+    Unprovisioned --> Unprovisioned: "bootstrap skipped - clone stays inert though hooks are 0755"
     Provisioned --> Dispatched: "Git command matching a hook name"
     Dispatched --> Captured: "marker emitted, artefact written, exit 0"
     Dispatched --> CaptureFailed: "artefact target not writable"
@@ -2404,13 +2385,13 @@ sequenceDiagram
     participant Cfg as .git/config
     Op->>S: "sh setup.sh (cwd = top level)"
     S->>FS: "chmod +x .githooks/*"
-    FS-->>S: "five files now 0755"
+    FS-->>S: "no change: five files already 0755 from the index"
     S->>S: "pwd"
     S->>Cfg: "git config core.hooksPath .githooks"
     S->>Cfg: "git config core.fsmonitor $(pwd)/.githooks/fsmon"
     Cfg-->>S: "exit 0, no output"
     S-->>Op: "exit 0"
-    Note over FS: "filemode change also dirties the index (M .githooks/*)"
+    Note over FS: "no tracked change: git status stays clean"
 ```
 
 **Commit dispatch sequence, including the degraded fsmonitor path.**
@@ -2456,7 +2437,6 @@ sequenceDiagram
     Note over G,A: "post-commit never dispatched - artefact absent is the diagnostic"
 ```
 
-
 ## 5.3 Technical Decisions
 
 ### 5.3.1 Architecture Style Decisions and Tradeoffs
@@ -2466,12 +2446,12 @@ Five style-level decisions define the system. Each is recorded with the alternat
 | Decision | Chosen approach | Rejected alternative and why | Tradeoff accepted |
 |---|---|---|---|
 | Capture location | Execute inside Git's own child process via the hook mechanism | External wrapper around `git`, or re-executing the job under instrumentation — both observe a different environment from the one under test | The fixture must live with Git's dispatch semantics, including double `reference-transaction` dispatch and the fact that `post-*` hooks run only after the operation has already succeeded |
-| Probe placement | Tracked `.githooks` directory plus `core.hooksPath` (`setup.sh` line 3) | Copying scripts into `.git/hooks` — untracked, per-clone, unreviewable, silently drifting | Provisioning becomes a mandatory manual step that nothing automates, and an unprovisioned clone produces no evidence at all |
+| Probe placement | Tracked `.githooks` directory plus `core.hooksPath` (`setup.sh` line 3), with the hooks' execute bit committed at 100755 | Copying scripts into `.git/hooks` — untracked, per-clone, unreviewable, silently drifting | Provisioning becomes a mandatory manual step that nothing automates, and an unprovisioned clone produces no evidence even though its hooks are already executable |
 | Code organisation | One byte-identical three-line body across five files, identity from `basename "$0"` | Per-hook bespoke logic — would diverge and make evidence incomparable across entry points | No hook can do anything entry-point-specific, such as capturing `reference-transaction` phase arguments or `post-checkout`'s old/new ref |
-| Activation model | Explicit, out-of-band `sh setup.sh` per clone | Automatic activation from a hook, CI step or documented trigger — would make the fixture mutate repositories it is merely attached to | A clone can look provisioned and be inert; nothing detects or reports the difference |
-| Runtime footprint | Six stateless POXIS-shell scripts, no manifest, no dependency install | A packaged tool or test framework — would add an install step and a version surface to a fixture whose whole value is being inspection-sized | No test harness, no assertion layer, no dependency pinning; judging the artefacts is manual or out-of-repository |
+| Activation model | Explicitly manual, documented in `readme.md` line 5 for the operator, and executed by nothing | Automatic activation from a hook or CI step — would make the fixture mutate repositories it is merely attached to | A clone can look provisioned and be inert; the readme states the step, but neither it nor any other file executes or verifies it |
+| Runtime footprint | Six stateless POSIX-shell scripts, no manifest, no dependency install | A packaged tool or test framework — would add an install step and a version surface to a fixture whose whole value is being inspection-sized | No test harness, no assertion layer, no dependency pinning; judging the artefacts is manual or out-of-repository |
 
-**Why these tradeoffs are proportionate.** The systems's only consumer is a QA exercise, and its entire evidence surface is five text files. Every heavier alternative — a service, a package, a test framework — would add installation and version state that could itself alter the environment under observation, which is precisely the quantity the ticket asks about.
+**Why these tradeoffs are proportionate.** The system's only consumer is a QA exercise, and its entire evidence surface is five text files. Every heavier alternative — a service, a package, a test framework — would add installation and version state that could itself alter the environment under observation, which is precisely the quantity the ticket asks about.
 
 ### 5.3.2 Communication Pattern Choices
 
@@ -2507,7 +2487,7 @@ A database, an object store, a message log or a time-series sink would each requ
 | Git index acceleration via fsmonitor | Wired but not implemented — `fsmon` emits no token and ignores its argv | Registering the genuine `core.fsmonitor` entry point is the only way to learn whether that entry point is dispatched, and whether the job's environment reaches it; implementing the protocol would add state that could change what is observed | Git warned `Empty last update token.` and performed a full scan on every command; the fsmon artefact was still produced |
 | Caching captured evidence between dispatches | Rejected | The point of the capture is the environment at that instant; a cache would report a stale environment as current | Each dispatch re-runs `env` and truncates its own artefact |
 | Caching hook identity or the work-tree path | Rejected | Both are single command substitutions whose result must reflect where the hook actually runs | `basename "$0"` and `git rev-parse --show-toplevel` are evaluated per dispatch; artefact placement was verified correct from a nested sub-directory |
-| Invalidation logic | Not required | With no cache, there is nothing to invalidate — the only mutable state is two config keys rewritten identically on each bootstrap | Repeated `sh setup.sh` runs leave one entry per key |
+| Invalidation logic | Not required | With no cache, there is nothing to invalidate — the only mutable state is two config keys rewritten identically on each bootstrap | Repeated `sh setup.sh` runs leave one entry per key and an unmodified tracked tree |
 
 The accepted cost of having no cache is that every dispatch pays for a process launch and a full environment read. That cost was measured as negligible relative to the Git operations that trigger it, and it buys the guarantee that no evidence can be stale.
 
@@ -2519,10 +2499,10 @@ The system has **no authentication, no authorization, no session management and 
 |---|---|---|---|
 | Secret *values* leaking into evidence | Reduction to variable names only: `env \| cut -d= -f1 \| sort` | A name identifies a variable without disclosing its value, which answers the ticket's question while making value disclosure structurally impossible | None for values: no value is written. Verified zero `=` characters across all artefacts |
 | Evidence being modified by the observer | Read-only relationship to the environment — no `export`, `unset` or reassignment in any hook | A probe that mutates what it measures invalidates its own evidence | None in the tracked code |
-| Hook code being unauthorised or unreviewable | Code lives in the tracked tree and is redirectable by one visible configuration key | Every change is reviewable in a diff and identical in every clone, unlike code copied into `.git/hooks` | Anyone with commit access can change hook behaviour; the `readme.md` prohibition is the only control |
+| Hook code being unauthorised or unreviewable | Code lives in the tracked tree — body and execute bit alike at index mode 100755 — and is redirectable by one visible configuration key | Every change, including a change of mode, is reviewable in the same diff and identical in every clone, unlike code copied into `.git/hooks` | Anyone with commit access can change hook behaviour; the `readme.md` prohibition is the only control |
 | Privilege | None sought or granted — hooks run with the privileges Git already has | The fixture performs no elevation, no `sudo`, no credential use | Artefacts are created with the process umask (observed mode `rw-r--r--`), so other local users may read the identifiers |
 | Access control to the evidence | Delegated entirely to filesystem permissions on the work tree | The only consumer is a human or harness that already has repository access | No authentication, no per-file restriction, no encryption |
-| Network exfiltration | Nothing to secure — no file in the checkout performs a network request, references a credential, or contacts a service | The capture path terminates at a local file | None observed |
+| Network exfiltration | Nothing to secure — none of the seven fixture paths performs a network request, references a credential, or contacts a service | The capture path terminates at a local file | None observed |
 | Credential-adjacent configuration | The bootstrap writes exactly two keys and touches no credential, helper or identity setting | Minimal blast radius: provisioning cannot change how authentication behaves | None by this system; the checkout's own config is not modified beyond the two keys |
 
 **Explicit non-decisions.** No authorisation framework, no token validation, no audit log, no TLS configuration and no secret-management integration were selected, because the system exposes no service and stores no secret. Asserting otherwise would misrepresent the fixture; the security section for this repository is a data-minimisation statement, not an access-control design.
@@ -2587,7 +2567,7 @@ flowchart TD
 | ADR-07 | Forbid control flow in hook bodies: no conditional, `set -e`, `trap` or `exit` | Accepted | The probe must not change the outcome of the operation it observes |
 | ADR-08 | Register `fsmon` as `core.fsmonitor` without implementing the fsmonitor protocol | Accepted, with degraded behaviour | Proving dispatch of that entry point was worth the `Empty last update token.` warning and full index scan |
 | ADR-09 | Write `core.fsmonitor` as an absolute path derived from `$(pwd)` | Accepted, known limitation | Git requires a path to the program; the price is that a moved clone loses fsmon evidence |
-| ADR-10 | Keep provisioning manual and undocumented to automation; restrict use by `readme.md` | Accepted | A fixture attached to a QA job must not silently reconfigure unrelated repositories |
+| ADR-10 | Keep provisioning deliberately manual — stated in `readme.md` line 5 for the operator, executed by nothing, and never automated — and restrict use by the same file | Accepted | A fixture attached to a QA job must not silently reconfigure unrelated repositories, and its activation must stay an explicit operator act even once documented |
 | ADR-11 | Adopt no database, no cache, no network client and no dependency manifest | Accepted | Any second environment would confound the measurement and require infrastructure |
 | ADR-12 | Adopt no authentication or authorisation mechanism | Accepted | There is no service, no user and no stored secret; access control belongs to the filesystem |
 
@@ -2603,13 +2583,12 @@ flowchart LR
     ADR05 --> ADR06["ADR-06<br/>resolve toplevel at dispatch"]
     ADR02 --> ADR08["ADR-08<br/>fsmon as detector"]
     ADR08 --> ADR09["ADR-09<br/>absolute fsmon path"]
-    ADR02 --> ADR10["ADR-10<br/>manual provisioning"]
+    ADR02 --> ADR10["ADR-10<br/>manual, documented provisioning"]
     ADR05 --> ADR11["ADR-11<br/>no DB, cache or network"]
     ADR04 --> ADR12["ADR-12<br/>no authn or authz"]
 ```
 
-**Consequences worth restating.** ADR-02 and ADR-10 together mean activation is invisible and unverified; ADR-03 and ADR-07 together mean no hook can ever suppress or amend a Git operation except by the incidental exit status of its last pipeline stage; ADR-08 and ADR-09 together mean the fsmonitor integration is the least durable part of the routing surface, and the fixture degrades to four artefact types rather than four hooks working and one silently missing.
-
+**Consequences worth restating.** ADR-02 and ADR-10 together mean activation is documented but unverified: the readme states the command, yet nothing runs it and nothing confirms it ran. ADR-03 and ADR-07 together mean no hook can ever suppress or amend a Git operation except by the incidental exit status of its last pipeline stage; ADR-08 and ADR-09 together mean the fsmonitor integration is the least durable part of the routing surface, and the fixture degrades to four artefact types rather than four hooks working and one silently missing.
 
 ## 5.4 Cross-Cutting Concerns
 
@@ -2622,7 +2601,7 @@ Observability in this system is the product itself rather than a supporting capa
 | Dispatch marker `AINF3190 HOOK <name> ran` | Standard error of the process that ran the Git command | The operator watching the command | That the named hook was dispatched, at that moment, in that shell |
 | Artefact presence | `AINF3190-<name>.txt` at the work-tree top level | Human reviewer or external harness | Which of the five entry points have been reached since the last cleanup — the coverage result |
 | Artefact contents | Sorted identifier list inside each file | Human reviewer or external harness | Which variable names that hook's environment exposed |
-| Git's own diagnostics | Standard error | Operator | Behaviour of the host runtime, e.g. `warning: Empty last update token.` for fsmon, or `hint: The '.githooks/post-commit' hook was ignored because it's not set as executable.` |
+| Git's own diagnostics | Standard error | Operator | Behaviour of the host runtime, e.g. `warning: Empty last update token.` for fsmon, or `hint: The '.githooks/post-commit' hook was ignored because it's not set as executable.` where a transport discarded the committed bit |
 
 **What the evidence can and cannot answer.**
 
@@ -2633,9 +2612,9 @@ Observability in this system is the product itself rather than a supporting capa
 | When did hook *X* last fire? | No | No timestamp or sequence number is recorded, and the file has no metadata beyond its modification time |
 | In what order did hooks fire during a command? | Only from the live stderr sequence; not from the artefacts | Markers are emitted in dispatch order but are not persisted |
 | What environment did hook *X* see? | Yes — the names, not the values | The capture pipeline keeps the field before the first `=` |
-| Whether the clone was provisioned at all | Only by inspecting `.git/config` | Nothing in the tracked content records provisioning |
+| Whether the clone was provisioned at all | Only by inspecting `.git/config` | Nothing in the tracked content records provisioning, and the hook modes are identical before and after |
 
-There is no alerting and no self-check: nothing in the repository detects that provisioning was never run, that a hook lost its executable bit, or that the fsmonitor path is stale.
+There is no alerting and no self-check: nothing in the repository detects that provisioning was never run, that the committed execute bit was lost in a non-preserving transport, or that the fsmonitor path is stale.
 
 ### 5.4.2 Logging and Tracing Strategy
 
@@ -2657,9 +2636,9 @@ There is no alerting and no self-check: nothing in the repository detects that p
 | Failure mode | Mechanism | Observed consequence |
 |---|---|---|
 | Artefact target not writable | Shell redirection fails, so the pipeline exits non-zero (status of the failed stage) | `post-*` and fsmon failures are ignored by Git and the operation continues; a `reference-transaction` failure aborts the ref update with `fatal: ref updates aborted by hook`, exit 128 |
-| Hook file not executable | Git refuses to run it and prints a hint | Commit still succeeded (exit 0), the artefact was absent, and Git emitted `hint: The '.githooks/post-commit' hook was ignored because it's not set as executable.` |
+| Committed execute bit lost in a non-preserving transport | Git refuses to run the non-executable file and prints a hint | Commit still succeeded (exit 0), the artefact was absent, and Git emitted `hint: The '.githooks/post-commit' hook was ignored because it's not set as executable.` — the state `setup.sh` line 2 repairs |
 | Hook run outside a work tree | `git rev-parse --show-toplevel` fails and prints `fatal: not a git repository`; the substitution is empty | The redirect target became `/AINF3190-<hook>.txt` at the filesystem root: it succeeded where the process had privilege and would be a permission denial otherwise — a write outside the repository |
-| Bootstrap run from a sub-directory | `chmod` glob and `$(pwd)` resolve against the caller's directory | `chmod` reports `cannot access '.githooks/*'`, hooks stay 0644, `core.fsmonitor` records a non-existent path, and the script still exits 0 |
+| Bootstrap run from a sub-directory | `chmod` glob and `$(pwd)` resolve against the caller's directory | `chmod` reports `cannot access '.githooks/*'` while the hooks keep the committed 0755 mode, `core.fsmonitor` records a non-existent path, and the script still exits 0 |
 | Clone moved after provisioning | Absolute fsmonitor path no longer resolves | Git reports `fatal: cannot exec '<old path>/.githooks/fsmon': No such file or directory`; the four `hooksPath` hooks keep working |
 | `fsmon` protocol non-conformance | Script writes no token to stdout | Git warns `Empty last update token.` and falls back to a full index scan; dispatch still recorded |
 | Coreutils missing from `PATH` | Each stage fails to exec | Pipeline exit status 127 (`env: not found`, `cut: not found`, `sort: not found`) — indistinguishable at the Git level from a write failure |
@@ -2674,8 +2653,8 @@ There is no alerting and no self-check: nothing in the repository detects that p
 flowchart TD
     Cmd["Git command issued in provisioned clone"]
     Dispatch["Git selects matching hook names"]
-    Exec{"Hook file executable?"}
-    Skip["Git prints hint, hook ignored"]
+    Exec{"Execute bit present on the hook file?"}
+    Skip["Git prints hint, hook ignored (bit lost in transit)"]
     Run["Hook process starts"]
     Marker["Emit marker on stderr (always first)"]
     Open{"Can redirection target be opened?"}
@@ -2708,10 +2687,10 @@ The flow encodes the system's whole reliability stance: the marker precedes the 
 | Concern | Status | Reason |
 |---|---|---|
 | Authentication | Not applicable | There is no remote caller to authenticate; the only triggers are a local shell command and Git's own dispatch |
-| Authorization | Delegated to the filesystem | Read access to the work tree governs who can see the evidence; execute access on `.githooks/*` governs whether hooks run; write access to `.git/config` governs who can provision |
+| Authorization | Delegated to the filesystem | Read access to the work tree governs who can see the evidence; execute access on `.githooks/*`, which the index already grants at 100755, governs whether hooks run; write access to `.git/config` governs who can provision |
 | Identity and sessions | None | No session, cookie, token or API key is created, read or transmitted anywhere in the checkout |
 | Secrets management | Out of scope by design | No value of any environment variable is persisted, which removes the main reason a fixture like this would need secret handling |
-| Transport security | Not applicable | No network request is made by any file in the checkout |
+| Transport security | Not applicable | No network request is made by any of the seven fixture paths |
 | Audit | Not implemented | Nothing records who provisioned a clone or who ran which Git command; the marker lines are the nearest thing to an activity trace, and they are not persisted |
 
 Any authorization requirement placed on this fixture would have to be met by the surrounding job or repository host, not by the fixture.
@@ -2726,7 +2705,7 @@ Any authorization requirement placed on this fixture would have to be met by the
 | Dispatches per command (measured) | `status`: 1; `checkout -b`: 3; `commit`: 4; `merge --no-ff`: 7 | The merge path is the most expensive, driven by four `fsmon` invocations |
 | Dominant performance risk | The unimplemented fsmonitor protocol makes Git perform a full index scan and print a warning on every command | Cost grows with the size of the work tree, and the fixture makes ordinary Git use slower rather than faster — the opposite of a working fsmonitor |
 | Evidence volume | Constant: at most five files, 286–353 bytes each, 22–25 lines | No growth with usage; no retention or compaction cost |
-| Bootstrap cost | Three external commands, run once per clone | Immaterial; idempotent on repeat |
+| Bootstrap cost | Three external commands, run once per clone, of which the first changes no mode | Immaterial; idempotent on repeat |
 | Concurrency | No locking, no atomic rename, no per-process file name | Two Git processes dispatching the same hook in one work tree can leave a truncated or interleaved artefact; a reader may observe a partially written file |
 | Throughput ceiling | Bounded only by process-creation rate on the host | Adding hook entry points multiplies dispatch count linearly |
 
@@ -2740,8 +2719,8 @@ There is no backup, no replication, no snapshot and no restore tooling in the re
 |---|---|---|---|
 | Evidence lost | Artefact deleted, or overwritten by a later dispatch of the same hook | Re-run the Git operations that dispatch the hooks (commit, checkout, merge) | Yes — the previous environment snapshot is unrecoverable; only the new one exists |
 | Activation lost | `.git/config` rewritten, clone re-created, or clone relocated | Run `sh setup.sh` from the top level; for a relocated clone also re-run it so `core.fsmonitor` records the new absolute path | None — no evidence is held in configuration |
-| Hook files modified or deleted locally | Local edit or partially applied checkout | `git checkout -- .githooks` restores all five from blob `acac0be9…`; `setup.sh` then restores the executable bit | None |
-| Hooks not running at all | Clone never provisioned, or bootstrap run from a sub-directory | Re-run `sh setup.sh` from the top level, then verify `.git/config` contains both keys and that `.githooks/*` is mode 0755 | All evidence from the unprovisioned period |
+| Hook files modified or deleted locally | Local edit or partially applied checkout | `git checkout -- .githooks` restores all five from blob `acac0be9…` at their committed mode 100755, so no `chmod` is needed | None |
+| Hooks not running at all | Clone never provisioned — both configuration keys unset — or, for the fsmon entry point only, a provisioning run from a sub-directory | Re-run `sh setup.sh` from the top level, then verify `.git/config` contains both keys and that `git ls-files -s .githooks` still reports 100755 | All evidence from the unprovisioned period |
 | Bootstrap itself damaged | Uncommitted local change | Restore from the tracked blob `8c771c899774324ce7289db1ed10587f3a3ce794` (`git checkout -- setup.sh`) | None |
 
 **Absent capabilities, stated plainly.** No recovery-time objective, recovery-point objective, failover tier or runbook exists; there is no monitoring that would detect a degraded fixture, and no component that could fail over to another. Recovery is a documented manual sequence, and the only irrecoverable loss is overwritten evidence — chosen in ADR-05 in exchange for bounded storage.
@@ -2753,7 +2732,8 @@ There is no backup, no replication, no snapshot and no restore tooling in the re
 | Git is present and is the version the measure assumes | Dispatch names and multiplicity are Git's decision; `reference-transaction` double dispatch and fsmonitor protocol v2 are host behaviour, and nothing in the checkout pins a version | Different hook sets or argument shapes would change which evidence exists, while the fixture would still appear to work |
 | The system runs inside a non-bare work tree | Artefact placement depends on `git rev-parse --show-toplevel` returning a writable directory | The target collapses to `/AINF3190-<hook>.txt`, a write outside the repository, as observed |
 | The work-tree top level is writable | Captures are plain redirections into it | `post-*` captures vanish silently; `reference-transaction` aborts the ref update (exit 128) |
-| Provisioning happens exactly once per clone, from the top level | `chmod` uses a relative glob and `core.fsmonitor` stores an absolute `$(pwd)` path | Activation partially or wholly fails while still exiting 0 |
+| Provisioning happens exactly once per clone, from the top level | `chmod` uses a relative glob and `core.fsmonitor` stores an absolute `$(pwd)` path | Activation partially fails while still exiting 0: the fsmonitor entry is wrong, though the committed hook modes keep the other four working |
+| The transport preserves the committed execute bit | The hooks are 100755 in the index, and nothing re-applies the bit automatically | A clone whose bit was dropped runs no hooks at all, with only Git's `hint:` message as the signal, until `setup.sh` line 2 repairs it |
 | The clone stays at its provisioning location | The fsmonitor path is absolute | fsmon evidence stops with `cannot exec`; the other four hooks continue |
 | A POSIX shell and the standard utilities are available | All six scripts are `/bin/sh`; capture needs `env`, `cut`, `sort`, `basename` | Pipeline exits 127; captures fail and are ignored for `post-*` |
 | The invoking process exports a meaningful environment | The evidence is a reduction of that environment; nothing is captured from elsewhere | Artefacts are empty or near-empty — a valid but uninformative result |
@@ -2762,39 +2742,39 @@ There is no backup, no replication, no snapshot and no restore tooling in the re
 | The fixture is used only for ticket AINF-3190 | `readme.md` forbids other use; hook behaviour affects every Git operation in a provisioned clone | Reuse would introduce hook interference and untracked artefacts into an unrelated repository |
 | The evidence is judged outside the repository | No assertion, comparison or cleanup logic exists in the checkout | Nothing inside the repository detects wrong or missing evidence |
 
-
 ## 5.5 References
 
 ### 5.5.1 Repository Files
 
 | Path | What it established for this section |
 |---|---|
-| `setup.sh` | The complete control plane: four lines that apply the executable bit and write `core.hooksPath` and the absolute `$(pwd)`-derived `core.fsmonitor`. Blob `8c771c899774324ce7289db1ed10587f3a3ce794`, committed mode 100644, which is why it must be invoked as `sh setup.sh`. Its line-by-line behaviour, idempotency and working-directory sensitivity are documented in 5.2.1; its history across `5f71619`, `a9012e1` and `b0f509d` shows the `chmod` line being added and a duplicated block being corrected. |
-| `readme.md` | The intent and scope constraint ("QA test repo for AINF-3190 (git hooks leaking the job environment). Do not use for anything else."), which bounds the whole architecture at `C-06` and appears as an assumption in 5.4.8. Blob `1ea0609e5fe0acf3d823926c574bfcdea642ff7c`. |
+| `setup.sh` | The complete control plane: four lines that confirm the executable bit on the hooks — already committed at 100755, so no mode changes — and write `core.hooksPath` and the absolute `$(pwd)`-derived `core.fsmonitor`. Blob `8c771c899774324ce7289db1ed10587f3a3ce794`, 118 bytes, committed mode 100644, which is why it must be invoked as `sh setup.sh`. Its line-by-line behaviour, idempotency and working-directory sensitivity are documented in 5.2.1; its history across `5f71619`, `a9012e1` and `b0f509d` shows the `chmod` line being added and a duplicated block being corrected, and `4ce5183` raised the hook modes to 100755. |
+| `readme.md` | The intent, scope constraint and activation instruction ("QA test repo for AINF-3190 (git hooks leaking the job environment). Do not use for anything else. Run sh setup.sh from the repository root once after cloning to activate the hooks in .githooks/."), which bounds the whole architecture at `C-06`, supplies ADR-10 and appears as an assumption in 5.4.8. Five lines, 218 bytes, blob `805cbab6903fcabb96bdf2b5206f51b0340a6b46`. |
 | `.githooks/fsmon` | The fsmonitor-registered probe: 148 bytes, 3 lines, one shared body; confirmed to receive two arguments (protocol version `2` and an empty token), to write nothing to stdout, and to trigger Git's `Empty last update token.` warning and full index scan. |
 | `.githooks/post-checkout` | Confirmed to fire once per successful `checkout -b`, after the work tree is updated, and to write `AINF3190-post-checkout.txt`. |
-| `.githooks/post-commit` | Confirmed to fire once per commit after the commit object exists; used to demonstrate that a non-executable hook is skipped with Git's `hint:` while the commit still exits 0, and that a read-only top level makes the capture fail without blocking the commit. |
+| `.githooks/post-commit` | Confirmed to fire once per commit after the commit object exists; used to demonstrate that a hook whose execute bit was removed is skipped with Git's `hint:` while the commit still exits 0, and that a read-only top level makes the capture fail without blocking the commit. |
 | `.githooks/post-merge` | Confirmed to fire on `merge --no-ff` after the merge commit, capturing transient Git identifiers such as `GITHEAD_<sha>` in its artefact. |
 | `.githooks/reference-transaction` | Confirmed to fire twice per ref update (prepared and committed), and identified as the only hook whose failure aborts a ref update. |
 | `.git/config` | Established the durable state boundary: in the pristine checkout it contains **neither** routing key, proving provisioning is external to tracked content; after `sh setup.sh` it contains exactly `core.hookspath=.githooks` and `core.fsmonitor=<absolute path>/.githooks/fsmon`. |
+| `blitzy/documentation/Technical Specifications.md`, `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` | The two tracked Markdown records that complete the nine-path census; prose only, read by no component and mentioned in no architecture decision. |
 
-All five hook files share md5 `56261703061837e3c94d26a19b08b473` and Git blob `acac0be9be8551cc7e27f1eb58a83d990ec57a5f`, which is the evidence for the "one body, many identities" principle (5.1.1) and ADR-03.
+All five hook files share md5 `56261703061837e3c94d26a19b08b473` and Git blob `acac0be9be8551cc7e27f1eb58a83d990ec57a5f` at index mode 100755, which is the evidence for the "one body, many identities" principle (5.1.1) and ADR-03.
 
 ### 5.5.2 Repository Folders
 
 | Path | What it contained |
 |---|---|
-| `.githooks/` | The complete probe hook suite: exactly five files, all stored mode 100644, all redirectable through `core.hooksPath` except `fsmon` (registered by `core.fsmonitor`). Its five names are the entire dispatch coverage of the fixture. |
+| `.githooks/` | The complete probe hook suite: exactly five files, all stored mode 100755, all redirectable through `core.hooksPath` except `fsmon` (registered by `core.fsmonitor`). Its five names are the entire dispatch coverage of the fixture. |
+| `blitzy/documentation/` | The two tracked Markdown records — this specification and the project guide — which are the only tracked content outside the fixture itself and participate in no runtime path. |
 | `.git/hooks/` | Only the 14 stock `*.sample` files (`applypatch-msg.sample` through `update.sample`); no active hook is installed there, which is the evidence that the rejected copy-into-`.git/hooks` approach is not in use. |
-| `.git/` | The repository store whose configuration holds the system's only durable state; also the source of the commit history (`5f71619` through `8bb92c7`) and of the tracked-file modes used to establish that all seven files are committed 100644. |
-| repository root (`""`) | Contains only `setup.sh`, `readme.md` and `.githooks/` — no manifest, build configuration, source folder, test, `.gitignore` or `.blitzyignore`. This absence is what makes the system a fixture rather than an application, and it is the basis for the "no dependency, no cache, no database" decisions in 5.3. |
+| `.git/` | The repository store whose configuration holds the system's only durable state; also the source of the commit history (`5f71619` through `e77350b`, 14 commits) and of the tracked-path modes used to establish that the five hooks are committed 100755 while `setup.sh`, `readme.md` and the two documentation records are committed 100644. |
+| repository root (`""`) | Holds exactly four tracked first-order entries — `setup.sh`, `readme.md`, `.githooks/` and `blitzy/` — with no manifest, build configuration, source folder, test, `.gitignore` or `.blitzyignore`. This absence is what makes the system a fixture rather than an application, and it is the basis for the "no dependency, no cache, no database" decisions in 5.3. |
 
 ### 5.5.3 Runtime Verification Sources
 
-Behavioural claims in 5.1.3, 5.2.2, 5.4.3 and 5.4.4 rest on execution in an out-of-tree copy of the checkout (`/tmp/hookprobe`, created with `cp -a` so the documented repository was never modified) using the installed Git 2.43.0. The observations: `sh setup.sh` wrote both configuration keys and produced mode 0755 hooks; `git status`, `git checkout -b`, `git commit`, `git commit --allow-empty` and `git merge --no-ff` each exited 0 while dispatching one, three, four, four and seven hook invocations respectively; artefacts appeared as `AINF3190-<hook name>.txt` at the work-tree top level, including when Git was run from a nested sub-directory; artefacts contained 22–25 identifier lines with no `=` character; a hook executed outside any repository targeted `/AINF3190-post-commit.txt` at the filesystem root; a non-executable hook produced Git's `hint:` and no artefact; and omitting the coreutils from `PATH` produced exit status 127.
+Behavioural claims in 5.1.3, 5.2.2, 5.4.3 and 5.4.4 rest on execution in an out-of-tree copy of the checkout (`/tmp/hookprobe`, created with `cp -a` so the documented repository was never modified) using the installed Git 2.43.0. The observations: `sh setup.sh` wrote both configuration keys, left the hooks at their committed 0755 mode and left the tracked tree clean; `git status`, `git checkout -b`, `git commit`, `git commit --allow-empty` and `git merge --no-ff` each exited 0 while dispatching one, three, four, four and seven hook invocations respectively; artefacts appeared as `AINF3190-<hook name>.txt` at the work-tree top level, including when Git was run from a nested sub-directory; artefacts contained 22–25 identifier lines with no `=` character; a hook executed outside any repository targeted `/AINF3190-post-commit.txt` at the filesystem root; a hook whose execute bit had been cleared produced Git's `hint:` and no artefact; and omitting the coreutils from `PATH` produced exit status 127.
 
 No web sources were consulted for this section; every statement is drawn from the repository files and folders listed above.
-
 
 # 6. SYSTEM COMPONENTS DESIGN
 
@@ -2804,13 +2784,13 @@ No web sources were consulted for this section; every statement is drawn from th
 
 **Core Services Architecture is not applicable for this system.**
 
-The repository is a seven-file QA fixture: `setup.sh`, `readme.md`, and five byte-identical POSIX shell scripts under `.githooks/` (`fsmon`, `post-checkout`, `post-commit`, `post-merge`, `reference-transaction`). Verified with `git ls-files -s`, all seven paths are stored mode `100644`; the six scripts share the shebang `#!/bin/sh`; the five hooks share one Git blob `acac0be9be8551cc7e27f1eb58a83d990ec57a5f` (md5 `56261703061837e3c94d26a19b08b473`, 148 bytes each); `.githooks` is the only directory in the work tree besides `.git`. There is no server, no daemon, no container, no orchestration manifest, no library, no database, no message broker and no network surface. A case-insensitive search of every tracked file for `docker`, `kubernetes`, `terraform`, `service`, `daemon`, `systemd`, `listen`, `socket`, `port`, `nginx`, `haproxy`, `load balanc`, `circuit`, `retry`, `replica`, `cluster`, `http`, `curl`, `api`, `redis`, `kafka`, `queue` and `amqp` returns no matches.
+The repository is a nine-path QA fixture whose seven fixture paths are `setup.sh`, `readme.md`, and five byte-identical POSIX shell scripts under `.githooks/` (`fsmon`, `post-checkout`, `post-commit`, `post-merge`, `reference-transaction`); the remaining two paths are the prose records under `blitzy/documentation/`. Verified with `git ls-files -s`, the five hooks are stored mode `100755` while `setup.sh`, `readme.md` and the two documentation records are stored `100644`; the six scripts share the shebang `#!/bin/sh`; the five hooks share one Git blob `acac0be9be8551cc7e27f1eb58a83d990ec57a5f` (md5 `56261703061837e3c94d26a19b08b473`, 148 bytes each); `.githooks` and `blitzy/` are the only directories in the work tree besides `.git`. There is no server, no daemon, no container, no orchestration manifest, no library, no database, no message broker and no network surface. A case-insensitive search of the seven fixture paths for `docker`, `kubernetes`, `terraform`, `service`, `daemon`, `systemd`, `listen`, `socket`, `port`, `nginx`, `haproxy`, `load balanc`, `circuit`, `retry`, `replica`, `cluster`, `http`, `curl`, `api`, `redis`, `kafka`, `queue` and `amqp` returns no matches; the two `blitzy/documentation/` records are excluded from that sweep because they are prose that discusses such vocabulary without containing any implementation.
 
 Every unit of execution is a short-lived child process that the local Git client creates to run a hook. `ps` during a dispatch shows the hook shell as a direct child of the invoking shell; `/proc/self/fd` inside a dispatch shows only `/dev/null` on standard input and two inherited stream sockets — no listening socket, no bound port, no client connection. The only write in the entire codebase is a single shell redirection to a path on the local filesystem (hook line 3). The only durable state the system creates is two keys in `.git/config` plus at most five `AINF3190-<hook>.txt` files at the work-tree top level.
 
 | Property that defines a service | Observed in this repository | Evidence |
 |---|---|---|
-| Independently deployable unit with its own lifecycle | No — all code ships inside the tracked work tree and arrives by `git clone` / `git pull`; nothing is built, packaged or released | 7 tracked files, no manifest, no CI definition, no container file |
+| Independently deployable unit with its own lifecycle | No — all code ships inside the tracked work tree and arrives by `git clone` / `git pull`; nothing is built, packaged or released | 9 tracked paths (7 fixture paths), no manifest, no CI definition, no container file |
 | Network or inter-process contract (RPC, HTTP, queue) | No — Git `exec`s the script in its own process tree, passing argv, stdin, environment and working directory, and reads only the exit status | `argc=2 args=[2 1796121117683249215]` measured for `fsmon`; no socket opened |
 | Service registry and health/liveness checks | No — Git resolves hooks from local configuration; nothing probes them | `core.hooksPath` / `core.fsmonitor` in `.git/config`; no `.git/hooks/*` active (14 stock `*.sample` files only) |
 | Replica count, load balancing, autoscaling | No — one process per dispatch, terminated when the hook exits; dispatch multiplicity is Git's decision | Measured 6.2 ms and ~11.7 MB peak resident set per dispatch; no pool, no queue, no proxy |
@@ -2822,7 +2802,7 @@ Every unit of execution is a short-lived child process that the local Git client
 |---|---|---|---|
 | Service boundaries and responsibilities | Not applicable as services; one provisioning job plus one capture unit with five entry points | `setup.sh`; one shared hook blob | 6.1.2.1 |
 | Inter-service communication patterns | Fork/exec with inherited environment and exit status; no RPC or messaging | No client library, protocol or socket in any script | 6.1.2.2 |
-| Service discovery mechanisms | Git's local hook lookup and the executable bit; no registry | `core.hooksPath`, `core.fsmonitor`, `chmod +x` | 6.1.2.3 |
+| Service discovery mechanisms | Git's local hook lookup and the committed executable bit; no registry | `core.hooksPath`, `core.fsmonitor`, index mode 100755 | 6.1.2.3 |
 | Load balancing strategy | Not applicable — Git dispatches serially; concurrency only from concurrent Git processes | No pool, proxy, queue or lock anywhere | 6.1.2.4 |
 | Circuit breaker patterns | Not applicable — a static fail-open / fail-closed split by hook class replaces it | `reference-transaction` can abort a ref update | 6.1.2.5 |
 | Retry and fallback mechanisms | No retry anywhere; the sole fallback is inside Git's fsmonitor client | No loop, conditional or `retry` token in any script | 6.1.2.6 |
@@ -2839,7 +2819,6 @@ Every unit of execution is a short-lived child process that the local Git client
 
 **What the process-per-event model means for service-level attributes.** The runtime shape is a fork-join call from Git into a shell script and back, repeated up to seven times per command. There is no persistent process to keep warm, no connection to pool, no registry entry to refresh and no replica to drain. Consequently, the attributes that a service architecture normally reviews — availability targets, replica counts, rolling deploys, health checks, inter-service retries and traffic routing — have no subject in this repository. What does exist, and what the rest of section 6.1 documents, is the cost, concurrency and failure behaviour of that fork-join call, because those are the properties the fixture's observers (a QA harness, or the operator reading a terminal) can actually be affected by. The architecture style, component inventory and data flow behind these statements are established in 5.1 and 5.2; this section re-reads them through a services lens rather than restating them.
 
-
 ### 6.1.2 Service Components
 
 #### 6.1.2.1 Component Boundaries and Responsibilities
@@ -2848,8 +2827,8 @@ The system decomposes into three boundaries rather than into services: one one-s
 
 | Boundary | Responsibility | Why it is not a service | Evidence |
 |---|---|---|---|
-| Provisioning job — `setup.sh` | Make the five tracked hooks executable, route Git's hook lookup to `.githooks`, register `fsmon` as the fsmonitor program | Runs once to completion and exits; no listener, no request handler, no state; invoked by a human or CI step, never by another component | 4-line script, mode `100644`, 118 bytes; external commands `chmod`, `pwd`, `git config` ×2 |
-| Capture unit — `.githooks/*` | On each dispatch, announce the dispatch on standard error and rewrite one artefact holding the sorted environment variable names | Five files, one Git blob (`acac0be9…`): a single implementation with five names, not five addressable components. Nothing calls a hook by name across a boundary — Git `exec`s a file path | Three identical lines per file, 148 bytes each |
+| Provisioning job — `setup.sh` | Confirm the execute bit the five tracked hooks already carry, route Git's hook lookup to `.githooks`, register `fsmon` as the fsmonitor program | Runs once to completion and exits; no listener, no request handler, no state; invoked by a human or CI step, never by another component | 4-line script, mode `100644`, 118 bytes; external commands `chmod`, `pwd`, `git config` ×2 |
+| Capture unit — `.githooks/*` | On each dispatch, announce the dispatch on standard error and rewrite one artefact holding the sorted environment variable names | Five files, one Git blob (`acac0be9…`): a single implementation with five names, not five addressable components. Nothing calls a hook by name across a boundary — Git `exec`s a file path | Three identical lines per file, 148 bytes each, index mode 100755 |
 | Evidence store — `AINF3190-<hook>.txt` | Hold the most recent capture per hook; the deliverable the ticket is measured on | No schema, no access layer, no concurrency control; a plain text file replaced in place, read by an out-of-repository consumer | `>` redirection on hook line 3; ≤5 files, 261–353 bytes observed, mode `0644` |
 
 Two boundaries carry most of the architectural weight. **Configuration is the interface between provisioning and dispatch**: `setup.sh` writes `core.hooksPath=.githooks` (a relative path, which keeps resolving after the clone moves) and `core.fsmonitor="$(pwd)/.githooks/fsmon"` (an absolute path captured at provisioning time, which does not). **The work-tree top level is the interface between capture and consumption**: every artefact lands there because the hook asks Git for it (`git rev-parse --show-toplevel`), never because a path is compiled in. Responsibility for identity is delegated a third way — to the file name, through `basename "$0"` — so a copy of the hook saved under another name produces a differently named marker and artefact without any code change.
@@ -2894,7 +2873,7 @@ flowchart LR
     end
 
     Operator -->|"sh setup.sh, exit 0"| Setup
-    Setup -->|"chmod +x on 5 files"| Hooks
+    Setup -->|"chmod +x on 5 files (no mode change)"| Hooks
     Setup -->|"2 repository-local keys"| Cfg
     Cfg -->|"hook and fsmonitor lookup"| Git
     Git -->|"exec by path, argv, env, cwd"| Hooks
@@ -2907,16 +2886,16 @@ flowchart LR
 
 #### 6.1.2.3 Service Discovery Mechanisms
 
-There is no registry, no name server and no health endpoint. Discovery is Git's own local lookup, driven by two configuration keys written once per clone, plus the filesystem executable bit, which acts as the registration predicate for the four hooks that `core.hooksPath` routes.
+There is no registry, no name server and no health endpoint. Discovery is Git's own local lookup, driven by two configuration keys written once per clone, plus the executable bit, which the index already sets at 100755 and which therefore acts as a standing registration predicate for the four hooks that `core.hooksPath` routes.
 
 | Discovery concern | Mechanism | Failure signal when it breaks |
 |---|---|---|
-| Locating the four `post-*` / `reference-transaction` hooks | `core.hooksPath=.githooks`, a relative value Git resolves against the work-tree root, so it survives both relocation and invocation from a sub-directory | Bootstrap run from a sub-directory leaves the hooks at `0644`; Git prints `hint: The '.githooks/<name>' hook was ignored because it's not set as executable.` |
-| Locating the fsmonitor program | `core.fsmonitor` holding an absolute path built from `$(pwd)` at provisioning time | After relocation Git prints `fatal: cannot exec '<old path>/.githooks/fsmon': No such file or directory` while the Git command still exits 0 |
-| Deciding whether a discovered hook may run | Executable bit applied by `chmod +x .githooks/*` (`setup.sh` line 2) | Hook silently skipped with the hint above; no marker, no artefact |
+| Locating the four `post-*` / `reference-transaction` hooks | `core.hooksPath=.githooks`, a relative value Git resolves against the work-tree root, so it survives both relocation and invocation from a sub-directory | Nothing breaks from a sub-directory run: the hooks stay executable, and the only damage is the fsmonitor value recorded below |
+| Locating the fsmonitor program | `core.fsmonitor` holding an absolute path built from `$(pwd)` at provisioning time | Bootstrap run from a sub-directory records a non-existent path, and after relocation Git prints `fatal: cannot exec '<old path>/.githooks/fsmon': No such file or directory` while the Git command still exits 0 |
+| Deciding whether a discovered hook may run | Executable bit committed at index mode 100755, confirmed — and, where a transport dropped it, restored — by `chmod +x .githooks/*` (`setup.sh` line 2) | A hook whose bit was lost is silently skipped with `hint: The '.githooks/<name>' hook was ignored because it's not set as executable.`; no marker, no artefact |
 | Confirming that discovery succeeded | Nothing performs this check — `.git/config` is the only place provisioning is visible, and no script reads it back | Undetectable from inside the system; the absence of artefacts is the only evidence |
 
-The asymmetry between the two keys is the single most consequential discovery fact in the architecture: four of five entry points keep being discovered after a clone is moved, while `fsmon` stops being discoverable, so a relocated clone degrades to four artefact types rather than failing outright. Because discovery state lives in `.git/config` (per clone, untracked) and in mode bits (per working copy), each clone must be provisioned independently, and nothing in the repository records that provisioning ever happened.
+The asymmetry between the two keys is the single most consequential discovery fact in the architecture: four of five entry points keep being discovered after a clone is moved, while `fsmon` stops being discoverable, so a relocated clone degrades to four artefact types rather than failing outright. Because discovery state lives in `.git/config` (per clone, untracked) — the mode bits themselves travel with the code — each clone must still be provisioned independently, and nothing in the repository records that provisioning ever happened.
 
 #### 6.1.2.4 Load Balancing Strategy
 
@@ -2937,7 +2916,7 @@ This is not a resilience mechanism that adapts; it is a fixed contract that deci
 
 #### 6.1.2.6 Retry and Fallback Mechanisms
 
-**Retry: absent by construction.** A search across `setup.sh` and all five hooks for `for`, `while`, `until`, `if`, `case`, `trap`, `set -e`, `exit`, `sleep`, `timeout`, `retry` and `backoff` returns no matches. Each dispatch is a single unguarded pass: the marker is printed, the pipeline runs once, the process exits. A failed capture is never re-attempted, and no component inspects the status of an earlier command. Provisioning has no automatic retry either, but its manual re-execution is safe — repeated `sh setup.sh` runs leave exactly one entry per configuration key and exit 0, so re-running is the operator's idempotent recovery step rather than an automated one.
+**Retry: absent by construction.** A search across `setup.sh` and all five hooks for `for`, `while`, `until`, `if`, `case`, `trap`, `set -e`, `exit`, `sleep`, `timeout`, `retry` and `backoff` returns no matches. Each dispatch is a single unguarded pass: the marker is printed, the pipeline runs once, the process exits. A failed capture is never re-attempted, and no component inspects the status of an earlier command. Provisioning has no automatic retry either, but its manual re-execution is safe — repeated `sh setup.sh` runs leave exactly one entry per configuration key, an unmodified tracked tree and exit 0, so re-running is the operator's idempotent recovery step rather than an automated one.
 
 **Fallback: one, and it belongs to Git.** `fsmon` answers nothing on standard output, so Git's fsmonitor client discards the empty token, warns `warning: Empty last update token.`, and performs a full index scan instead of a token-assisted one. Results stay correct and the dispatch is still recorded; only the acceleration is lost. That fallback is Git's behaviour, triggered by the hook's silence — no script contains a fallback branch.
 
@@ -2945,10 +2924,9 @@ This is not a resilience mechanism that adapts; it is a fixed contract that deci
 |---|---|---|---|
 | Artefact target not writable | No | None | Capture lost; operation continues for four entry points, ref update aborted for `reference-transaction` |
 | `fsmon` returns no protocol token | No | Git scans the full index and warns | Correct status results; per-command cost rises |
-| Hook not executable | No | None | Git skips the hook, prints a hint, command succeeds |
+| Committed execute bit lost in transit | No | `setup.sh` line 2 restores the mode when the operator re-runs it | Until then Git skips every hook, prints a hint, and the command succeeds with no evidence |
 | `git rev-parse --show-toplevel` fails (outside a work tree) | No | None | Substitution collapses and the redirect targets `/AINF3190-<name>.txt`, a write outside the repository |
 | Coreutils missing from `PATH` | No | None | Pipeline exits 127; indistinguishable at the Git level from a write failure |
-
 
 ### 6.1.3 Scalability Design
 
@@ -3051,7 +3029,6 @@ flowchart TD
     B3 --> L3
 ```
 
-
 ### 6.1.4 Resilience Patterns
 
 #### 6.1.4.1 Fault Tolerance Mechanisms
@@ -3062,7 +3039,7 @@ Tolerance is achieved by ordering and by omission rather than by supervision. Th
 |---|---|---|---|
 | Artefact target unwritable | Shell redirection fails; the pipeline exits non-zero | Nothing — the failure is reported only by the shell's own error text on stderr and by the absence of a fresh artefact | Operation continues for `post-*` and `fsmon`; the ref update aborts for `reference-transaction` |
 | `fsmon` does not answer the protocol | Git's fsmonitor client parses empty output | Git warns `Empty last update token.` and rescans the full index | Correct results, higher cost |
-| Hook not executable | Git's executable check before exec | Git prints `hint: The '.githooks/<name>' hook was ignored because it's not set as executable.` | Command succeeds; no marker, no artefact |
+| Committed execute bit lost in a non-preserving transport | Git's executable check before exec | Git prints `hint: The '.githooks/<name>' hook was ignored because it's not set as executable.`; `setup.sh` line 2 restores the committed mode | Command succeeds; no marker, no artefact until the repair run |
 | Hook run outside a work tree | `git rev-parse --show-toplevel` fails, printing `fatal: not a git repository` | None — the substitution collapses and the redirect targets `/AINF3190-<name>.txt` | Write attempted outside the repository; no protection exists |
 | Coreutils absent from `PATH` | Each pipeline stage fails to exec | None | Pipeline exits 127, indistinguishable at the Git level from a write failure |
 | Repeated dispatch of the same hook | Not detected | Fixed file name and truncating write make repetition safe but lossy | Last snapshot wins; earlier evidence is destroyed |
@@ -3076,9 +3053,9 @@ No backup, snapshot, replication or restore tooling exists, but the system's dur
 | Loss | Recovery action | Residual loss |
 |---|---|---|
 | Artefacts deleted or overwritten | Re-run the Git operations that dispatch the hooks (`commit`, `checkout`, `merge`) and read the fresh artefacts | Every earlier snapshot of the same hook is unrecoverable by design |
-| Activation lost (`.git/config` rewritten, clone re-created) | Run `sh setup.sh` from the work-tree top level, then confirm both keys and mode `0755` on the hooks | None — configuration holds no evidence |
+| Activation lost (`.git/config` rewritten, clone re-created) | Run `sh setup.sh` from the work-tree top level, then confirm both keys are present and the hooks still report mode 0755 | None — configuration holds no evidence |
 | Clone moved after provisioning | Re-run `sh setup.sh` from the new location so `core.fsmonitor` records the new absolute path | `fsmon` evidence from the interval before the re-run |
-| Hook files edited or deleted locally | `git checkout -- .githooks` restores all five from blob `acac0be9…`; `setup.sh` restores the executable bit | None |
+| Hook files edited or deleted locally | `git checkout -- .githooks` restores all five from blob `acac0be9…` at their committed mode 100755, so no `chmod` is needed | None |
 | Bootstrap damaged | `git checkout -- setup.sh` restores the tracked 118-byte script | None |
 | Clone never provisioned | Re-run `sh setup.sh` from the top level; verify both keys exist | All evidence from the unprovisioned period |
 
@@ -3096,7 +3073,7 @@ There is no redundancy of evidence. Each hook name maps to exactly one file, wri
 | Access protection | Artefacts are created mode `0644` | Any local user who can read the work tree can read the snapshot of environment variable names |
 | Protection from accidental commit | None — no `.gitignore` exists | A broad `git add -A` stages the artefacts into the repository |
 
-The redundancy that does exist is in the *code*: five hooks are one blob, so there are no divergent copies to reconcile, and restoring them is a single checkout. Re-capture is also cheap — one Git command plus ≈6 ms per dispatch — which is why a snapshot policy without history was a reasonable trade against unbounded artefact growth.
+The redundancy that does exist is in the *code*: five hooks are one blob, committed at a single mode, so there are no divergent copies to reconcile, and restoring them is a single checkout. Re-capture is also cheap — one Git command plus ≈6 ms per dispatch — which is why a snapshot policy without history was a reasonable trade against unbounded artefact growth.
 
 #### 6.1.4.4 Failover Configurations
 
@@ -3109,7 +3086,7 @@ Two partial substitutes can be observed, and neither is failover in the service 
 | `fsmon` returns no protocol token | Git performs a full index scan | None |
 | Clone relocated after provisioning | Four hooks keep working through the relative `core.hooksPath`; `fsmon` fails with `cannot exec` | Re-run `sh setup.sh` from the new location |
 | Artefact target unwritable | None for `post-*` and `fsmon`; none for `reference-transaction`, whose ref update is rejected | Make the top level writable and repeat the Git operation; no automatic retry exists |
-| Delivered from a fresh clone | None — an unprovisioned clone is inert | Run `sh setup.sh` once from the top level |
+| Delivered from a fresh clone | None — an unprovisioned clone is inert even though its hooks are executable | Run `sh setup.sh` once from the top level |
 
 #### 6.1.4.5 Service Degradation Policies
 
@@ -3117,15 +3094,15 @@ Degradation is layered and, with one exception, silent: nothing alerts, nothing 
 
 | Degraded state | What still works | What is lost | Signal | Git affected? |
 |---|---|---|---|---|
-| Clone never provisioned | Git behaves normally; nothing is written | All five artefact types; all markers | None from the system | No |
-| Hooks present but not executable | Provisioning keys may be set | All captures, because Git skips every hook | `hint: The '...' hook was ignored because it's not set as executable.` | No |
+| Clone never provisioned | Git behaves normally; the hooks are executable but nothing routes to them | All five artefact types; all markers | None from the system | No |
+| Committed execute bit lost in transit (archive extraction, Windows checkout, `core.fileMode = false`) | Provisioning keys may be set | All captures, because Git skips every hook | `hint: The '...' hook was ignored because it's not set as executable.` | No |
 | `fsmon` protocol unanswered | Capture, marker, other four hooks | Index-refresh acceleration | `warning: Empty last update token.` per consultation | No, but slower |
 | Artefact target unwritable, `post-*` or `fsmon` | The Git operation completes normally | That dispatch's snapshot | Shell error text on stderr; absent artefact | No |
 | Artefact target unwritable, `reference-transaction` | Earlier artefacts remain | The ref update itself is rejected | `fatal: ref updates aborted by hook`; exit 128 | Yes — the only blocking degradation |
 | Clone relocated | Four of five entry points keep capturing | `fsmon` evidence | `fatal: cannot exec '<old path>/.githooks/fsmon'` while the command exits 0 | No |
 | Coreutils unavailable | Nothing | Every capture | `env: not found` (or the failing stage) on stderr | Only for `reference-transaction`, via exit 127 |
 
-The ordering of this ladder is what an operator must internalise before enabling the fixture on a repository whose top level may be read-only: degradation moves from *inert* (no hooks) through *silent loss of evidence* (most failures) to *blocked ref update* (`reference-transaction` with an unwritable target), and only the last state changes the outcome of the user's Git command.
+The ordering of this ladder is what an operator must internalise before enabling the fixture on a repository whose top level may be read-only: degradation moves from *inert* (no hooks dispatched) through *silent loss of evidence* (most failures) to *blocked ref update* (`reference-transaction` with an unwritable target), and only the last state changes the outcome of the user's Git command.
 
 **Figure 6.1-3 — Resilience pattern implementation (fail-open versus fail-closed, and the degradation ladder).**
 
@@ -3141,7 +3118,7 @@ flowchart TD
     Captured["Artefact replaced<br/>snapshot per hook, last writer wins"]
     Fail["Capture failed<br/>non-zero status from final pipeline stage"]
     Kind{"Hook class"}
-    Open["Fail-open</br>post-checkout, post-commit, post-merge, fsmon<br/>Git ignores status, operation proceeds"]
+    Open["Fail-open<br/>post-checkout, post-commit, post-merge, fsmon<br/>Git ignores status, operation proceeds"]
     Closed["Fail-closed<br/>reference-transaction<br/>fatal: ref updates aborted by hook, exit 128"]
     Fsmon["fsmon only - no stdout token<br/>Git warns Empty last update token<br/>full index scan, capture unaffected"]
     Manual["Operator makes target writable<br/>and repeats the Git command - no retry exists"]
@@ -3160,7 +3137,6 @@ flowchart TD
     Kind -->|"1 entry point"| Closed
     Closed --> Manual
 ```
-
 
 ### 6.1.5 Diagram Index and Cross-References
 
@@ -3181,27 +3157,27 @@ Three diagrams accompany this section, each labelled and scoped to one prompt ar
 | 3.2, 3.7 | Establish the POSIX shell runtime, the absence of a package manifest, build system, CI definition or container image, which is the basis for the "no deployable unit" finding in 6.1.1 |
 | 4.6 | Details the per-feature process flows whose fork-join steps Figure 6.1-1 shows in aggregate |
 
-
 ### 6.1.6 References
 
 **Repository files and folders**
 
-- `setup.sh` — the four-line provisioning bootstrap (118 bytes, mode `100644`, blob `8c771c89…`); establishes the executable-bit step and the two configuration writes that 6.1.2.1 and 6.1.2.3 treat as the provisioning boundary and the discovery mechanism.
-- `.githooks/` — the only directory in the work tree besides `.git`; holds the five hook scripts and nothing else.
+- `setup.sh` — the four-line provisioning bootstrap (118 bytes, mode `100644`, blob `8c771c89…`); establishes the idempotent executable-bit step and the two configuration writes that 6.1.2.1 and 6.1.2.3 treat as the provisioning boundary and the discovery mechanism.
+- `.githooks/` — with `blitzy/`, one of the only two directories in the work tree besides `.git`; holds the five hook scripts and nothing else, all committed at index mode `100755`.
 - `.githooks/fsmon` — the fsmonitor entry point registered through `core.fsmonitor`; source of the discovered `argc=2` invocation, the empty-token warning and the fsmonitor fallback described in 6.1.2.3 and 6.1.4.4.
 - `.githooks/reference-transaction` — the only entry point whose failure aborts a ref update (`fatal: ref updates aborted by hook`, exit 128); basis of the fail-closed row in 6.1.2.5 and the blocking degradation in 6.1.4.5.
 - `.githooks/post-checkout`, `.githooks/post-commit`, `.githooks/post-merge` — fail-open notification hooks; with `fsmon`, the four entries that continue after a failed capture.
 - `.git/config` — repository-local configuration store; the two keys `core.hooksPath` (relative) and `core.fsmonitor` (absolute) are the system's only durable state and its whole discovery surface.
 - `.git/hooks/` — contains only 14 stock `*.sample` files, confirming no hook is installed by the conventional mechanism.
-- `readme.md` — records the fixture's ticket (AINF-3190), its subject (git hooks leaking the job environment) and the "do not use for anything else" constraint that bounds the architecture's intended use.
+- `readme.md` — records the fixture's ticket (AINF-3190), its subject (git hooks leaking the job environment), the "do not use for anything else" constraint that bounds the architecture's intended use, and the one-time activation command of line 5.
+- `blitzy/documentation/Technical Specifications.md`, `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` — the two tracked Markdown records (mode `100644`); prose only, with no role in any boundary, discovery path or degradation state described here.
 
 **Measurements taken from this checkout**
 
-- `git ls-files -s` — the seven tracked paths, all mode `100644`, and the shared hook blob `acac0be9be8551cc7e27f1eb58a83d990ec57a5f`.
+- `git ls-files -s` — the nine tracked paths: the five hooks at mode `100755` sharing blob `acac0be9be8551cc7e27f1eb58a83d990ec57a5f`, and `setup.sh` (`8c771c89…`), `readme.md` (`805cbab6…`) plus the two documentation records at `100644`.
 - Hook bodies (`cat -A`, all five identical, 148 bytes each, md5 `56261703061837e3c94d26a19b08b473`) — the marker-then-capture ordering and the single truncating write.
 - Timing and resource probes — 20 sequential dispatches in 0.125 s real / 0.040 s user / 0.122 s system, and one dispatch at ≈11,736 KB peak resident set with 8 blocks written.
 - Concurrency probes — 8 simultaneous same-hook dispatches left one coherent 261-byte artefact, and 4 simultaneous distinct hooks produced 4 distinct artefacts, with no locking primitive present in any script.
-- Keyword searches over all tracked files — no match for any container, orchestration, network, broker, database or service-framework term; no `for`, `while`, `if`, `case`, `trap`, `exit`, `ulimit`, `prlimit`, `nice`, `timeout` or `retry` in any script.
+- Keyword searches over the seven fixture paths — no match for any container, orchestration, network, broker, database or service-framework term; no `for`, `while`, `if`, `case`, `trap`, `exit`, `ulimit`, `prlimit`, `nice`, `timeout` or `retry` in any script.
 
 **Technical specification sections referenced**
 
@@ -3209,14 +3185,13 @@ Three diagrams accompany this section, each labelled and scoped to one prompt ar
 
 No external web source was consulted for this section; every statement rests on the repository files above and on observations made directly against this checkout.
 
-
 ## 6.2 Database Design
 
 ### 6.2.1 Applicability Determination
 
 **Database Design is not applicable to this system.**
 
-The repository is a Git hook instrumentation fixture: seven tracked files (`.githooks/fsmon`, `.githooks/post-checkout`, `.githooks/post-commit`, `.githooks/post-merge`, `.githooks/reference-transaction`, `readme.md`, `setup.sh`) whose entire runtime behaviour is to print one marker line and redirect a sorted list of environment-variable *names* into a plain text file at the work-tree top level. There is no database engine, no driver, no schema definition, no migration tool, no object-relational mapper, no persistence library and no dependency manifest of any kind from which one could be installed.
+The repository is a Git hook instrumentation fixture: nine tracked paths, of which the seven fixture paths are `.githooks/fsmon`, `.githooks/post-checkout`, `.githooks/post-commit`, `.githooks/post-merge`, `.githooks/reference-transaction`, `readme.md` and `setup.sh`, and the remaining two are prose records under `blitzy/documentation/`. Its entire runtime behaviour is to print one marker line and redirect a sorted list of environment-variable *names* into a plain text file at the work-tree top level. There is no database engine, no driver, no schema definition, no migration tool, no object-relational mapper, no persistence library and no dependency manifest of any kind from which one could be installed.
 
 | Condition a database design requires | Present | Evidence |
 |---|---|---|
@@ -3227,9 +3202,9 @@ The repository is a Git hook instrumentation fixture: seven tracked files (`.git
 | Multi-entity data with relationships | No | The only record structure is a one-column list of identifier strings |
 | Persistent service or data tier | No | No server, daemon or listener; every write is a local shell redirection |
 
-The determination rests on a full-tree text search across every tracked file for database vocabulary (`sql`, `sqlite`, `postgres`, `mysql`, `mongo`, `redis`, `database`, `db`, `orm`, `schema`, `migration`, `index`, `jdbc`, `odbc`, `connection pool`, `cache`), which returned no match in any file, together with a filename search for database artefacts. All seven tracked files were read in full; the checkout contains no untracked or ignored content, and branches `main`, `origin/main` and `0112_01` carry the identical seven-file tree.
+The determination rests on a full-text search of the seven fixture paths for database vocabulary (`sql`, `sqlite`, `postgres`, `mysql`, `mongo`, `redis`, `database`, `db`, `orm`, `schema`, `migration`, `index`, `jdbc`, `odbc`, `connection pool`, `cache`), which returned no match in any of them, together with a filename search for database artefacts. The two `blitzy/documentation/` records are excluded from that vocabulary sweep by scope rather than by content: they are prose that names such concepts while containing no implementation. All seven fixture paths were read in full, and the working tree holds no ignored content. The branch trees now differ in exactly the way this section would expect — `4689983a` on `main` and `origin/main` carrying the seven fixture paths, and `ad45b07e` at `HEAD`, `0112_01` and `origin/0112_01` adding the two documentation records — and neither tree contains a database artefact.
 
-**Why the system does not need one.** Its data is a by-product of observation, not a system of record. Each hook captures the environment of the process that invoked it, reduces that environment to identifier names, and overwrites a single file. The output is bounded at five files of environment-sized text, is final the moment a reviewer reads it, is consumed outside the repository, and is never queried, joined, aggregated or joined across runs. A DBMS would add a dependency, a daemon and a connection path to a fixture whose stated purpose (`readme.md`: "QA test repo for AINF-3190 (git hooks leaking the job environment)") is to observe what a Git child process inherits — and would itself enlarge the process environment under test.
+**Why the system does not need one.** Its data is a by-product of observation, not a system of record. Each hook captures the environment of the process that invoked it, reduces that environment to identifier names, and overwrites a single file. The output is bounded at five files of environment-sized text, is final the moment a reviewer reads it, is consumed outside the repository, and is never queried, joined, aggregated or compared across runs by any code. A DBMS would add a dependency, a daemon and a connection path to a fixture whose stated purpose (`readme.md`: "QA test repo for AINF-3190 (git hooks leaking the job environment)") is to observe what a Git child process inherits — and would itself enlarge the process environment under test.
 
 **What this section documents instead.** Two persistence surfaces do exist, and they are described below in database terms so the data posture of the system is stated rather than skipped:
 
@@ -3239,7 +3214,6 @@ The determination rests on a full-tree text search across every tracked file for
 | Repository-local Git configuration | `.git/config`, keys `core.hooksPath` and `core.fsmonitor` | Hook routing directory and fsmonitor script path |
 
 Every remaining database concept is mapped below to an observed fact or explicitly marked not applicable: relationships, keys and record structure (§6.2.2); indexing, partitioning, replication and backup (§6.2.3); migration, versioning, archival, retrieval and caching (§6.2.4); retention, fault tolerance, privacy, audit and access control (§6.2.5); and query, cache, pooling, read/write splitting and batching performance (§6.2.6). The storage inventory itself is stated in §3.6 and the component ownership of the artefact store in §5.1.2; this section does not restate them but draws out their database-facing consequences.
-
 
 ### 6.2.2 Data Stores and Logical Data Model
 
@@ -3308,7 +3282,6 @@ Two consequences follow directly from that table. First, ordering is created but
 
 **Configuration record.** `.git/config` holds the second store as a two-attribute singleton written by `setup.sh`: `core.hooksPath` takes the literal relative value `.githooks`, while `core.fsmonitor` takes an absolute path built at run time from `$(pwd)`. The first attribute is portable across clones; the second binds the record to the machine, directory and clone in which provisioning ran, so a copied checkout carries a value pointing at the original location. Neither value is ever read by repository code — Git reads them — and neither is versioned, since `.git/config` is untracked by construction.
 
-
 ### 6.2.3 Indexing, Partitioning, Replication and Backup Architecture
 
 **Indexing strategy.** There is no index. No artefact is accompanied by a sidecar file, no identifier is stored in a sorted structure that is reused between reads, and no component in the repository reads an artefact at all — the consumer is outside the checkout, per `readme.md`. The single access path is a sequential scan of a whole file of 22–26 lines, so any index would cost more than it saved.
@@ -3370,7 +3343,6 @@ flowchart TB
 
 No RPO, RTO, durability target or restore-time guarantee is stated anywhere, and none can be inferred: an artefact's value ends when it is read, so losing it after consumption costs nothing, while losing it before consumption costs a single repeated Git command.
 
-
 ### 6.2.4 Data Management
 
 **Migration procedures.** Not applicable: there is no schema, so there is no schema migration. The functional equivalent of a migration is an edit to the third line of the hook script — the capture pipeline — which changes the record format for every subsequent dispatch. Because all five hooks are the same Git blob (`acac0be9be8551cc7e27f1eb58a83d990ec57a5f`), such a change lands atomically across all five entry points and cannot leave one hook emitting an older format than another.
@@ -3400,7 +3372,6 @@ The absence of a migration path has one practical consequence: files produced be
 There is no transaction and no durability primitive around the write: no temporary file, no `fsync`, no atomic rename. A failure between truncation and write completion therefore leaves an empty or partial artefact rather than preserving the previous one, and a concurrent reader can observe that intermediate state. On the read side there is no query interface, no accessor library and no consumer inside the repository; the contract is only that the file holds one identifier per line.
 
 **Caching policies.** No caching policy exists because no cache exists. The one cache-like slot the system touches is Git's fsmonitor hook, which `setup.sh` points at `.githooks/fsmon`. That script implements none of the fsmonitor protocol — it ignores its arguments and writes nothing to standard output — so the slot yields no index acceleration and instead produces the warning `Empty last update token.` on every consult while performing a full index scan. The effect is the opposite of caching: a per-command cost with no reuse. The only caching in play is the operating system's page cache, which is neither configured nor invalidated by any code in the repository.
-
 
 ### 6.2.5 Compliance Considerations
 
@@ -3461,7 +3432,6 @@ The last row is the significant gap for any audit use: an artefact is an ordinar
 
 Two properties follow. First, the effective control is the work tree's own permissions, so a shared checkout on a multi-user host exposes every captured identifier to every local user. Second, `core.fsmonitor` stores an absolute path from the machine that ran provisioning, disclosing the local filesystem layout to anyone who can read `.git/config` — an exposure inherent to per-clone Git configuration rather than something this fixture adds.
 
-
 ### 6.2.6 Performance Optimization
 
 **Query optimization patterns.** Not applicable: no query engine, planner, optimizer or statistics collector exists. Retrieval is a whole-file read whose cost is linear in the row count, and the row count is the size of an environment block.
@@ -3501,7 +3471,6 @@ Because multiplicity is uncollapsed (below), a single `git merge --no-ff` with h
 | `git merge --no-ff` | `fsmon` four times, `reference-transaction` twice | 6 across two files |
 
 Each of those writes repeats the full capture pipeline, so write amplification is proportional to Git's dispatch multiplicity and none of it is aggregated. Because the artefact is a last-known-state file, the repetition is behaviourally harmless — but it also means the store can never accumulate, and the per-work-tree footprint stays fixed at five files regardless of how long the fixture is exercised.
-
 
 ### 6.2.7 Data Flow Diagram
 
@@ -3566,37 +3535,36 @@ flowchart TD
 
 Two properties of that sequence matter for anyone relying on the data. The marker precedes the write, so the diagnostic survives a failed capture. The truncation precedes the pipeline, so the store has no rollback path and a reader overlapping the write sees a partial state rather than a previous version.
 
-
 ### 6.2.8 References
 
-- `readme.md` — establishes that the repository is a QA fixture for AINF-3190 (git hooks leaking the job environment) and that it must not be used for anything else; the governing restriction behind the retention and privacy findings.
-- `setup.sh` — the only writer of the configuration record: `git config core.hooksPath .githooks` (line 3) and `git config core.fsmonitor "$(pwd)/.githooks/fsmon"` (line 4), plus `chmod +x .githooks/*` (line 2); source of the machine-specific absolute path finding.
+- `readme.md` — establishes that the repository is a QA fixture for AINF-3190 (git hooks leaking the job environment), that it must not be used for anything else, and that activation is the one-time `sh setup.sh` run described on its fifth line; the governing restriction behind the retention and privacy findings.
+- `setup.sh` — the only writer of the configuration record: `git config core.hooksPath .githooks` (line 3) and `git config core.fsmonitor "$(pwd)/.githooks/fsmon"` (line 4), plus the idempotent `chmod +x .githooks/*` (line 2); source of the machine-specific absolute path finding.
 - `.githooks/post-commit` — the three-line capture pipeline: stderr marker on line 2, `env | cut -d= -f1 | sort > "$(git rev-parse --show-toplevel)/AINF3190-$(basename "$0").txt"` on line 3; the definition of the record structure, the value-exclusion control, the ordering, the truncating write and the artefact naming.
 - `.githooks/post-checkout`, `.githooks/post-merge`, `.githooks/reference-transaction` — same content as `post-commit` (one Git blob), establishing that the five artefacts are independent partitions of one schema-free record format and that a format change propagates atomically.
 - `.githooks/fsmon` — the non-conforming fsmonitor stub whose ignored argv produces `Empty last update token.`; evidence that the system occupies a cache slot without caching.
-- `.githooks/` — the five-script hook suite, tracked mode 100755, maximum population of the artefact store's partition space.
-- `AINF3190-<hook name>.txt` (runtime artefacts, not tracked) — the evidence store itself: five files of 286–371 bytes and 22–26 lines, mode 0644, zero `=` characters, one identifier per line.
-- Whole-tree search results — no `*.sql`, `*.db`, `*.sqlite*`, `.gitignore` or `.gitattributes` file exists in the checkout or on branches `main`, `origin/main` and `0112_01`; no tracked file contains database, driver, ORM, schema, migration, JDBC/ODBC, connection-pool or cache vocabulary. Basis for the §6.2.1 determination.
+- `.githooks/` — the five-script hook suite, tracked at index mode 100755, maximum population of the artefact store's partition space.
+- `AINF3190-<hook name>.txt` (runtime artefacts, not tracked) — the evidence store itself: five files of 286–371 bytes and 22–26 lines, mode 0644 preserved under umask 022, zero `=` characters, one identifier per line, written by a truncating redirection that keeps the store a last-known-state snapshot.
+- `blitzy/documentation/Technical Specifications.md`, `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` — the two tracked Markdown records that complete the nine-path census and that are excluded from the vocabulary sweep in §6.2.1; they contain no store, schema or query.
+- Whole-tree search results — no `*.sql`, `*.db`, `*.sqlite*`, `.gitignore` or `.gitattributes` file exists in either branch tree (`4689983a` on `main`/`origin/main`, `ad45b07e` at `HEAD`/`0112_01`/`origin/0112_01`), and none of the seven fixture paths contains database, driver, ORM, schema, migration, JDBC/ODBC, connection-pool or cache vocabulary. Basis for the §6.2.1 determination.
 
 Cross-referenced specification sections: §2.5 (F-004 artefact placement and its single point of failure), §2.6 (F-005 non-intrusive operation and the `reference-transaction` abort path), §3.6 (storage inventory and write semantics), §5.1.2 (C-03 configuration store and C-05 evidence artefact store).
-
 
 ## 6.3 Integration Architecture
 
 ### 6.3.1 Integration Scope and Applicability
 
-**Integration with external systems, third-party services, published APIs and message middleware is not applicable to this system.** The repository contains no network client, endpoint, credential, serialization format or broker binding. A case-insensitive scan of all seven tracked files (`setup.sh`, `readme.md`, `.githooks/fsmon`, `.githooks/post-checkout`, `.githooks/post-commit`, `.githooks/post-merge`, `.githooks/reference-transaction`) for forty-six integration terms — `http`, `url`, `curl`, `wget`, `socket`, `port`, `listen`, `api`, `rest`, `graphql`, `grpc`, `soap`, `webhook`, `json`, `xml`, `yaml`, `queue`, `kafka`, `amqp`, `rabbit`, `mq`, `redis`, `sqs`, `sns`, `pubsub`, `topic`, `broker`, `stream`, `batch`, `cron`, `schedule`, `retry`, `backoff`, `token`, `auth`, `oauth`, `bearer`, `secret`, `password`, `tls`, `ssl`, `endpoint`, `dns`, `proxy`, `gateway`, `rate_limit`, `throttl`, `version` — returns no match in any file. The three branches `main`, `0112_01` and `origin/main` carry the identical tree `4689983a`, so this holds for every revision the repository has.
+**Integration with external systems, third-party services, published APIs and message middleware is not applicable to this system.** The repository contains no network client, endpoint, credential, serialization format or broker binding. A case-insensitive scan of the seven fixture paths (`setup.sh`, `readme.md`, `.githooks/fsmon`, `.githooks/post-checkout`, `.githooks/post-commit`, `.githooks/post-merge`, `.githooks/reference-transaction`) for forty-six integration terms — `http`, `url`, `curl`, `wget`, `socket`, `port`, `listen`, `api`, `rest`, `graphql`, `grpc`, `soap`, `webhook`, `json`, `xml`, `yaml`, `queue`, `kafka`, `amqp`, `rabbit`, `mq`, `redis`, `sqs`, `sns`, `pubsub`, `topic`, `broker`, `stream`, `batch`, `cron`, `schedule`, `retry`, `backoff`, `token`, `auth`, `oauth`, `bearer`, `secret`, `password`, `tls`, `ssl`, `endpoint`, `dns`, `proxy`, `gateway`, `rate_limit`, `throttl`, `version` — returns no match in any of them. The two tracked `blitzy/documentation/` records are excluded from that scan by scope rather than by content: they are prose that does contain `http`, `url`, `version` and similar vocabulary, while adding no client, binding or format of its own. The refs have diverged — tree `4689983a` on `main` and `origin/main`, tree `ad45b07e` at `HEAD`, `0112_01` and `origin/0112_01` — and neither tree contains an integration artefact beyond the seven fixture paths.
 
 | Integration concern | Required by this system | Evidence in the checkout |
 |---|---|---|
-| External API, RPC or endpoint to call | No — nothing in the system calls out, and nothing calls in | Zero occurrences of URL, host, port, HTTP verb, `rest`, `grpc`, `graphql` or `webhook` vocabulary in the seven tracked files |
+| External API, RPC or endpoint to call | No — nothing in the system calls out, and nothing calls in | Zero occurrences of URL, host, port, HTTP verb, `rest`, `grpc`, `graphql` or `webhook` vocabulary in the seven fixture paths |
 | Message broker, queue, topic or stream processor | No — producer and consumer both live inside one process tree, synchronously | No broker, queue, topic, consumer-group or client-library term; no dependency manifest from which a client could be installed |
 | Third-party or cloud service | No — the fixture runs entirely on the host that invokes Git | Section 3.5 records no SDK, credentials file, endpoint contract or egress requirement |
-| Identity provider, token service or secret store | No | No `token`, `auth`, `oauth`, `bearer`, `secret` or `password` term in any tracked file; the clone sets an empty `credential.helper` and `core.askpass=echo` (3.5) |
+| Identity provider, token service or secret store | No | No `token`, `auth`, `oauth`, `bearer`, `secret` or `password` term in any fixture path; the clone sets an empty `credential.helper` and `core.askpass=echo` (3.5) |
 | External persistence or cache service | No | No driver, DSN or connection string; storage is a local file per hook (6.2.1) |
 | Network transport of any kind | No | No `socket`, `port`, `dns`, `proxy` or `tls` term; every write is a shell redirection to a path on the local filesystem |
 
-**Why the system needs none.** `readme.md` states the system's entire purpose in one sentence: it is a "QA test repo for AINF-3190 (git hooks leaking the job environment)", with the restriction "Do not use for anything else." The subject of observation is what a Git child process inherits — its environment block, its working directory, its argument vector, its streams. A network client, a queue producer or an HTTP call inside a hook body would enlarge the environment under test, add a failure mode that does not belong to the behaviour being measured, and require credentials the fixture deliberately does not carry (the capture discards every variable *value*, keeping only names). The absence is therefore an architectural property, not an unfinished area, and it has three practical consequences: the system can be exercised on a host with no egress, it needs no contract-versioning or deprecation policy of its own (3.8), and it offers no integration surface that could be tested or monitored from outside (3.5).
+**Why the system needs none.** `readme.md` states the system's entire purpose in one sentence: it is a "QA test repo for AINF-3190 (git hooks leaking the job environment)", with the restriction "Do not use for anything else", followed by the one-time activation command. The subject of observation is what a Git child process inherits — its environment block, its working directory, its argument vector, its streams. A network client, a queue producer or an HTTP call inside a hook body would enlarge the environment under test, add a failure mode that does not belong to the behaviour being measured, and require credentials the fixture deliberately does not carry (the capture discards every variable *value*, keeping only names). The absence is therefore an architectural property, not an unfinished area, and it has three practical consequences: the system can be exercised on a host with no egress, it needs no contract-versioning or deprecation policy of its own (3.8), and it offers no integration surface that could be tested or monitored from outside (3.5).
 
 **The four boundaries that do exist.** Integration vocabulary finds no subject here; what the system genuinely takes part in is four local contracts with the host runtime and with whoever reads its output. Each is examined in the rest of this section.
 
@@ -3615,7 +3583,6 @@ Cross-referenced specification sections: §2.5 (F-004 artefact placement and its
 | Message Processing | No middleware; dispatch is a synchronous, fire-and-forget call whose only emitted message is one stderr line | Git's dispatch sequence and the truncating artefact write | 6.3.3 |
 | External Systems | No third-party system; the sole counterparts are Git, the POSIX toolchain and the operator-level remote | Hook lookup routing, fsmonitor protocol, toolchain inventory | 6.3.4 |
 | Required diagrams | Produced as four figures, none of them containing a network hop, because the system has none | Integration flow, API architecture, message flow, sequence of a commit | 6.3.5 |
-
 
 ### 6.3.2 API Design
 
@@ -3674,7 +3641,6 @@ Two qualifications belong with those figures. `fsmon` participates only when the
 | Change history | No | Git commit history of the five files |
 
 The practical consequence for an integrator is that the interface must be read out of a three-line script: nothing in the repository declares that identifiers arrive sorted, that values are excluded, that stdout is reserved, or that only `reference-transaction` can affect a Git operation.
-
 
 ### 6.3.3 Message Processing
 
@@ -3736,7 +3702,6 @@ The only durable effect of repetition is cost: each event repeats the full captu
 
 Two properties of this strategy deserve emphasis because they are what an integrator must design around. First, the message the system emits on failure is Git's own diagnostic, not one of its own: the fixture never prints an error, so the only evidence a capture failed is a shell message on stderr and the absence of a refreshed file. Second, there is no recovery path inside the system at any node — no retry, no alternate target, no queue to replay from — so recovery is always a repeated Git command performed by the operator. The wider error taxonomy and degradation ladder are in 5.4.3 and 6.1.4.5; Figure 6.3-4 in 6.3.5 shows the abort path as a sequence.
 
-
 ### 6.3.4 External Systems
 
 **The system integrates with no third-party system, and its only external counterparts are the host runtime it plugs into.** Three of them exist: the Git binary that dispatches the hooks and supplies the configuration surface, the POSIX toolchain the scripts execute, and — at operator level only, never from hook code — the Git remote from which the repository was cloned. Each is a process or a filesystem interface that is already present on any machine able to run a Git command; none requires an account, a credential, an endpoint, an egress rule or an installation step of its own (3.5, 3.8).
@@ -3745,12 +3710,12 @@ Two properties of this strategy deserve emphasis because they are what an integr
 
 | Third-party category | Used | Evidence |
 |---|---|---|
-| External API or SaaS platform | No | No URL, host, port or client library in any tracked file; the scan in 6.3.1 returns no match for API or network vocabulary |
+| External API or SaaS platform | No | No URL, host, port or client library in any fixture path; the scan in 6.3.1 returns no match for API or network vocabulary |
 | Cloud provider, object storage or managed queue | No | No SDK, credentials file, endpoint contract or egress requirement; the fixture runs offline |
 | Identity, secrets or certificate service | No | No credential is read or written; the capture discards variable values |
 | Observability or telemetry platform | No | The only signal is the stderr marker and the local artefact (5.4.1) |
 | Hosted issue tracker or chat integration | No | The ticket identifier `AINF3190` is a literal in text and file names, never a network call |
-| Package registry or dependency source | No | No manifest, lockfile or build definition exists — the seven tracked files are the whole delivery |
+| Package registry or dependency source | No | No manifest, lockfile or build definition exists — the seven fixture paths are the whole delivery, the other two tracked paths being prose records |
 
 **Legacy system interfaces.** There is no legacy adapter, shim, protocol bridge or translation layer, because there is no legacy system to reach. The interface the fixture consumes — Git hook names, argument shapes, stdin payloads and exit-status semantics — is instead one of the longest-lived and most backward-compatible interfaces in the toolchain: hooks are invoked by file name from a directory, and their arguments and exit semantics are host-defined rather than negotiated. The cost of that stability is that nothing in this repository pins the host version: no manifest, no `.gitattributes`, no documentation of a minimum Git release, and no capability check at provisioning time. A host missing `core.hooksPath`, external fsmonitor support or the `reference-transaction` hook silently loses the corresponding entry points, and no code path detects the loss. The gated capabilities and their upstream introduction points are catalogued in 3.8.
 
@@ -3762,7 +3727,7 @@ The one structured protocol in play is the fsmonitor program contract, and the f
 |---|---|---|
 | Event-to-handler routing for four entry points | `core.hooksPath=.githooks`, stored as a relative value and resolved against the work-tree root, so it survives both relocation and invocation from a subdirectory | Value absent (clone never provisioned): no hook fires and no artefact appears — a commit in a fresh clone produced none |
 | Routing of the fsmonitor event | `core.fsmonitor="$(pwd)/.githooks/fsmon"`, an absolute path captured at provisioning time | After relocating the clone: `fatal: cannot exec '<old absolute path>/.githooks/fsmon': No such file or directory`, while `git status` still exits 0 |
-| Handler eligibility | The execute bit applied by `setup.sh` line 2 | With the bit cleared: `hint: The '.githooks/post-commit' hook was ignored because it's not set as executable.` and the command still exits 0 |
+| Handler eligibility | The execute bit, committed at index mode 100755 and restored by `setup.sh` line 2 when a transport has discarded it | With the bit cleared: `hint: The '.githooks/post-commit' hook was ignored because it's not set as executable.` and the command still exits 0 |
 | Health or readiness check | None — nothing verifies that provisioning succeeded | Undetectable from inside the system; the absence of artefacts is the only evidence |
 
 The responsibilities that a gateway normally carries — TLS termination, credential injection, quota enforcement, request logging, canary routing — have no analogue here, because there is no request to terminate, authenticate, meter or log.
@@ -3786,10 +3751,10 @@ The responsibilities that a gateway normally carries — TLS termination, creden
 | GNU coreutils | `chmod` in provisioning; `env`, `cut -d= -f1`, `sort`, `basename` in every capture | 9.4-3ubuntu6.3 | Missing utility → pipeline exits 127, the capture is lost, and `reference-transaction` refuses ref updates |
 | `pwd` (shell builtin) | Builds the absolute fsmonitor path in `setup.sh` line 4 | Provided by the shell | No absolute path recorded, so the fsmonitor entry point is not registered |
 | Writable work-tree top level | Target of every capture, resolved per dispatch | Mode 0755 directories, files created 0644 under `umask` 0022 | `post-*` captures vanish silently; `reference-transaction` aborts the ref update with exit 128 |
+| Execute-bit-preserving transport | Carries the hooks' committed 100755 mode from the index into the checkout | Index mode 100755 for all five hooks | A transport that drops the bit yields Git's `hint: ... ignored because it's not set as executable.` and no evidence until `setup.sh` line 2 restores it |
 | Locale (`LC_COLLATE` et al.) | Determines the collation `sort` applies to the identifier list | `LANG` unset, `LC_CTYPE=C.UTF-8` | Artefact ordering is not byte-comparable across hosts, though still deterministic within one |
 
-No dependency manifest, lockfile, container image, build definition, CI configuration or version declaration exists in the repository — `git ls-files` returns exactly the seven files — so the inventory above is the complete set of external requirements and 3.8 states the adoption conditions that follow from it.
-
+No dependency manifest, lockfile, container image, build definition, CI configuration or version declaration exists in the repository — `git ls-files` returns exactly nine paths, of which the seven fixture paths are the whole delivery — so the inventory above is the complete set of external requirements and 3.8 states the adoption conditions that follow from it.
 
 ### 6.3.5 Integration Diagrams and Message Flows
 
@@ -3918,21 +3883,21 @@ sequenceDiagram
 | Figure 6.3-3 | The event sequence of a single commit: argument and stdin shapes per entry point, the empty fsmon answer that degrades Git to a full index scan, and the one artefact written per hook name | 6.3.3 |
 | Figure 6.3-4 | The fail-closed path: how a failed capture in `reference-transaction` becomes `fatal: ref updates aborted by hook` at exit 128, with no recovery inside the system | 6.3.3, 6.1.4.1 |
 
-
 ### 6.3.6 References
 
 **Repository files**
 
-- `readme.md` — establishes the system's purpose and restriction ("QA test repo for AINF-3190 (git hooks leaking the job environment). Do not use for anything else."); basis for the non-applicability rationale in 6.3.1 and the documentation-standards finding in 6.3.2.
+- `readme.md` — establishes the system's purpose, restriction and activation step ("QA test repo for AINF-3190 (git hooks leaking the job environment). Do not use for anything else. Run sh setup.sh from the repository root once after cloning to activate the hooks in .githooks/."); basis for the non-applicability rationale in 6.3.1 and the documentation-standards finding in 6.3.2.
 - `setup.sh` — the only provisioning path: `chmod +x .githooks/*` (line 2), `git config core.hooksPath .githooks` (line 3), `git config core.fsmonitor "$(pwd)/.githooks/fsmon"` (line 4); source of the routing table in 6.3.4 and the provisioning boundary in 6.3.1.
 - `.githooks/fsmon` — the fsmonitor entry point; source of the `argc=2` invocation, the empty-token warning and the deliberate silence on standard output recorded in 6.3.2, 6.3.3 and 6.3.4.
 - `.githooks/reference-transaction` — the only entry point whose exit status Git honours; basis of the fail-closed rows in 6.3.3 and of Figure 6.3-4.
 - `.githooks/post-checkout`, `.githooks/post-commit`, `.githooks/post-merge` — fail-open notification entry points; source of the argument shapes in 6.3.2 and the fire-and-forget pattern in 6.3.3.
-- `.githooks/` (folder) — holds exactly the five hook scripts; all five are one Git blob, `acac0be9be8551cc7e27f1eb58a83d990ec57a5f`, the fact behind the "one implementation, five names" phrasing throughout this section.
+- `.githooks/` (folder) — holds exactly the five hook scripts; all five are one Git blob, `acac0be9be8551cc7e27f1eb58a83d990ec57a5f`, committed at index mode 100755, the fact behind the "one implementation, five names" phrasing throughout this section.
+- `blitzy/documentation/Technical Specifications.md`, `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` — the two tracked Markdown records that complete the nine-path census; prose only, outside the integration scan in 6.3.1 and party to no contract in this section.
 
 **Repository-adjacent state observed during verification**
 
-- `.git/config` — untracked per-clone configuration; records `core.hooksPath` and `core.fsmonitor` once provisioned, plus `remote.origin.url=https://github.com/lakshya-blitzy/AINF-3190.git`, `credential.helper` empty and `core.askpass=echo`; the evidence for the credential absence in 6.3.2 and the transport contract in 6.3.4. Both routing keys are unset in this checkout, so the hooks are inactive here until `setup.sh` runs.
+- `.git/config` — untracked per-clone configuration; records `core.hooksPath` and `core.fsmonitor` once provisioned, plus `remote.origin.url=https://github.com/lakshya-blitzy/AINF-3190.git`, `credential.helper` empty and `core.askpass=echo`; the evidence for the credential absence in 6.3.2 and the transport contract in 6.3.4. Both routing keys are unset in this checkout, so the hooks are inactive here until `setup.sh` runs, even though all five already carry mode 0755.
 - `.git/hooks/` — contains only 14 stock `*.sample` files, confirming no hook is installed through Git's conventional directory.
 - `AINF3190-<hook name>.txt` (runtime artefacts, untracked) — five files of 286–353 bytes and 22–25 lines, mode `0644`, produced during verification; evidence for the artefact-consumption contract in 6.3.4 and the write behaviour in 6.3.3.
 
@@ -3942,9 +3907,9 @@ All figures below were produced against throwaway clones of this repository on t
 
 - Instrumented hook bodies recording `"$@"`, working directory and standard input: `fsmon` argc 2 (`2`, empty token); `post-checkout` argc 3 (old SHA, new SHA, `1`); `post-commit` argc 0; `post-merge` argc 1 (`0`); `reference-transaction` argc 1 (`committed`) with `<old> <new> <ref>` lines on stdin; working directory the work-tree root in every case.
 - Dispatch counts and composition per command with the real fixture hooks provisioned: `status` 1; `checkout -b` 3; `commit` 4; `merge --no-ff` 9; `rev-parse` and `log` 0.
-- Exit-status probes: `reference-transaction` exiting non-zero produced `fatal: ref updates aborted by hook` and exit 128 with the commit absent; `fsmon` exiting 1 produced no warning and a normal exit 0; a non-executable hook produced Git's `hook was ignored` hint and exit 0; a fresh unprovisioned clone produced no artefacts.
+- Exit-status probes: `reference-transaction` exiting non-zero produced `fatal: ref updates aborted by hook` and exit 128 with the commit absent; `fsmon` exiting 1 produced no warning and a normal exit 0; a hook whose committed execute bit had been cleared produced Git's `hook was ignored` hint and exit 0; a fresh unprovisioned clone produced no artefacts.
 - Placement and relocation probes: a commit issued from a nested subdirectory placed its artefact at the work-tree top level; a relocated clone produced `fatal: cannot exec '<old absolute path>/.githooks/fsmon'` while `git status` exited 0.
-- Environment scan of every tracked file for 46 integration terms — no match in any file; `git ls-files -s` returns seven paths, all mode `100644`; trees `4689983a` identical on `main`, `0112_01` and `origin/main`.
+- Environment scan of the seven fixture paths for 46 integration terms — no match in any of them, the two tracked prose records being outside the scan; `git ls-files -s` returns nine paths — the five hooks at index mode `100755`, and `setup.sh`, `readme.md` and the two documentation records at `100644`; the ref trees differ, `4689983a` on `main` and `origin/main` versus `ad45b07e` at `HEAD`, `0112_01` and `origin/0112_01`.
 - Toolchain versions: `git` 2.43.0-1ubuntu7.4, `/bin/sh` → `dash` 0.5.12-6ubuntu5+sec1, GNU coreutils 9.4-3ubuntu6.3 (`chmod`, `env`, `cut`, `sort`, `basename`), `umask` 0022, `LANG` unset with `LC_CTYPE=C.UTF-8`.
 
 **Technical specification sections referenced**
@@ -3956,14 +3921,13 @@ All figures below were produced against throwaway clones of this repository on t
 - 6.1 Core Services Architecture — fork-join communication patterns (6.1.2.2), discovery (6.1.2.3), concurrency (6.1.2.4), the fail-open/fail-closed split (6.1.2.5) and scalability figures (6.1.3).
 - 6.2 Database Design — the artefact store's record structure and write semantics (6.2.2, 6.2.4).
 
-
 ## 6.4 Security Architecture
 
 ### 6.4.1 Applicability Determination and Security Scope
 
 **Detailed Security Architecture is not applicable for this system.**
 
-The repository is a seven-file QA fixture: `setup.sh`, `readme.md`, and five byte-identical POSIX shell scripts under `.githooks/` (`fsmon`, `post-checkout`, `post-commit`, `post-merge`, `reference-transaction`), all stored mode `100644` with one shared hook blob (verified with `git ls-files -s`). It has no service endpoint, no user account, no identity store, no session, no token, no password, no key material, no database, no network client and no listening socket. A case-insensitive search of all seven files for `password`, `passwd`, `token`, `secret`, `auth`, `session`, `login`, `role`, `permission`, `acl`, `credential`, `http`, `https`, `ssh`, `socket`, `openssl`, `gpg`, `encrypt`, `mask`, `umask` and `sudo` returns no matches; the only external commands anywhere in the repository are `chmod` and `pwd` (`setup.sh`) and `basename`, `echo`, `env`, `cut`, `sort` and `git rev-parse` (hooks). There is nothing to authenticate to and no principal to authorise, so the standard practices below are followed in place of a security architecture, and every prompt area is still answered explicitly in 6.4.2 through 6.4.8 with the mechanism that stands where an absent control would sit — so the negative findings are auditable rather than merely asserted.
+The repository is a nine-path QA fixture whose seven fixture paths are `setup.sh`, `readme.md`, and five byte-identical POSIX shell scripts under `.githooks/` (`fsmon`, `post-checkout`, `post-commit`, `post-merge`, `reference-transaction`); the other two paths are the prose records under `blitzy/documentation/`. Verified with `git ls-files -s`, the five hooks are stored mode `100755` while `setup.sh`, `readme.md` and the two documentation records are stored `100644`, and the hooks share one blob. It has no service endpoint, no user account, no identity store, no session, no token, no password, no key material, no database, no network client and no listening socket. A case-insensitive search of the seven fixture paths for `password`, `passwd`, `token`, `secret`, `auth`, `session`, `login`, `role`, `permission`, `acl`, `credential`, `http`, `https`, `ssh`, `socket`, `openssl`, `gpg`, `encrypt`, `mask`, `umask` and `sudo` returns no matches — the two tracked prose records are outside that sweep because they discuss such vocabulary without containing any construct. The only external commands anywhere in the fixture are `chmod` and `pwd` (`setup.sh`) and `basename`, `echo`, `env`, `cut`, `sort` and `git rev-parse` (hooks). There is nothing to authenticate to and no principal to authorise, so the standard practices below are followed in place of a security architecture, and every prompt area is still answered explicitly in 6.4.2 through 6.4.8 with the mechanism that stands where an absent control would sit — so the negative findings are auditable rather than merely asserted.
 
 **Standard security practices adopted instead.**
 
@@ -3971,14 +3935,14 @@ The repository is a seven-file QA fixture: `setup.sh`, `readme.md`, and five byt
 |---|---|---|
 | Data minimisation at capture | Only environment variable *names* are persisted; every value is discarded in the pipeline before any write occurs | Hook line 3, `env \| cut -d= -f1 \| sort > …` (ADR-04) |
 | Delegated access control | Authorisation is left entirely to filesystem mode bits, work-tree permissions and Git's own hook-execution rules; no access-control code is written | No permission statement in any script (ADR-12) |
-| Reviewable, tracked hook code | Hooks are version-controlled under `.githooks` and activated by one visible configuration key, instead of being copied into untracked `.git/hooks` | `setup.sh` line 3; `.git/hooks` holds only inactive `*.sample` files (ADR-02) |
+| Reviewable, tracked hook code | Hooks are version-controlled under `.githooks`, committed executable, and activated by one visible configuration key, instead of being copied into untracked `.git/hooks` | `setup.sh` line 3; `.git/hooks` holds only inactive `*.sample` files (ADR-02) |
 | No credential handling and no network egress | The fixture neither reads, stores, prompts for nor transmits a credential, and no file references a network utility | Text search above; three external commands in `setup.sh` |
-| Declared use restriction | The repository states its single authorised purpose, bounding any interpretation of the capture behaviour | `readme.md` (F-006, ADR-10) |
+| Declared use restriction | The repository states its single authorised purpose and the one-time activation step, bounding any interpretation of the capture behaviour | `readme.md` lines 4–5 (F-006, ADR-10) |
 
 **What the security surface actually consists of.** Three properties give this fixture genuine security content, and they are what the rest of this section documents rather than an authentication or authorisation design:
 
 1. **Environment disclosure.** Each dispatch reads the environment of the job that invoked Git and reduces it to a sorted identifier list (`F-003`). The masking rule, and what it does and does not protect, is the subject of 6.4.4.
-2. **Hook execution trust.** `setup.sh` points `core.hooksPath` at a directory inside the version-controlled work tree and registers `core.fsmonitor` as an absolute path under that directory, so committed content becomes code that Git executes on every ref update, checkout, commit, merge and index refresh. Trust in that code is therefore trust in commit access to the repository.
+2. **Hook execution trust.** `setup.sh` points `core.hooksPath` at a directory inside the version-controlled work tree and registers `core.fsmonitor` as an absolute path under that directory, so committed content — the code together with its committed execute bit — becomes code that Git executes on every ref update, checkout, commit, merge and index refresh. Trust in that code is therefore trust in commit access to the repository.
 3. **Local evidence files.** Five plain-text artefacts are written at the work-tree top level under the invoking user's permissions, mode `0644` (observed, with `umask` `0022`), untracked and unignored.
 
 **Prompt-area determinations.**
@@ -3993,14 +3957,13 @@ The repository is a seven-file QA fixture: `setup.sh`, `readme.md`, and five byt
 
 **Deliberate non-decisions.** No authorisation framework, token validation, audit service, TLS configuration or secret-management integration was selected, because the system exposes no service and stores no value it could protect with them. Section 5.3.5 records the same conclusion from the decision-analysis side (ADR-12); this section records what the code, the configuration surface and the produced artefacts actually do, and the residual exposures an operator should accept knowingly.
 
-
 ### 6.4.2 Authentication Framework
 
 **Determination: no authentication framework exists, and none is required by the system's design.** There is no caller to authenticate, no account to verify and no credential to present; the only trigger of any code in the repository is a local Git command issued by a process that already holds the work tree. The table states each authentication concern, its status, and the nearest thing in the system that occupies its place, so an auditor can verify the absence rather than take it on trust.
 
 | Authentication concern | Status in this system | Nearest mechanism, with evidence |
 |---|---|---|
-| Identity management | Absent — no account, directory, identity provider or user table | Identity is the operating-system user of the process that invoked Git. Hooks are `fork`/`exec` children of that process and inherit its identity; no script calls `id`, `whoami`, `sudo` or any credential API (text search over all seven files returns no match) |
+| Identity management | Absent — no account, directory, identity provider or user table | Identity is the operating-system user of the process that invoked Git. Hooks are `fork`/`exec` children of that process and inherit its identity; no script calls `id`, `whoami`, `sudo` or any credential API (text search over the seven fixture paths returns no match) |
 | Multi-factor authentication | Absent — no verification step of any kind, so there is no factor to combine | Possession of a shell with access to the work tree is the single and only prerequisite. `readme.md` bounds who may use the fixture at all ("Do not use for anything else"), but it is declarative, not enforced (F-006) |
 | Session management | Absent — no cookie, session identifier, expiry, renewal or logout | There is no long-lived process to hold a session: each dispatch is a short-lived `/bin/sh` child that exits after one pipeline run, and successive dispatches share no memory. The nearest durable state is two keys in `.git/config`, which are configuration rather than a session |
 | Token handling | Absent — the fixture creates, reads and stores no token | The only token-shaped value the fixture ever receives is Git's fsmonitor *last update token*, passed to `.githooks/fsmon` as its second argument. The hook ignores its arguments entirely and writes no token anywhere (measured invocation `argc=2`, protocol version `2` plus a 19-digit token, per 6.1.2.2) |
@@ -4010,8 +3973,7 @@ The repository is a seven-file QA fixture: `setup.sh`, `readme.md`, and five byt
 
 **Consequence for operators.** Any authentication requirement placed on this fixture must be met by the surrounding job, the repository host or the filesystem; nothing in the checkout can satisfy, weaken or bypass it. The corollary matters for reading evidence: an artefact proves *that* a hook was dispatched inside a given environment, never *by whom*.
 
-**Boundary of the claim.** This determination covers the seven tracked files and the configuration surface they touch. It does not assert anything about the authentication posture of the CI system, Git host or container runtime that hosts the fixture; those layers authenticate the job, and the fixture observes only the environment that reaches it after they have done so.
-
+**Boundary of the claim.** This determination covers the seven fixture paths within the nine tracked paths, and the configuration surface they touch. It does not assert anything about the authentication posture of the CI system, Git host or container runtime that hosts the fixture; those layers authenticate the job, and the fixture observes only the environment that reaches it after they have done so.
 
 ### 6.4.3 Authorization System
 
@@ -4020,26 +3982,25 @@ The repository is a seven-file QA fixture: `setup.sh`, `readme.md`, and five byt
 | Authorisation concern | Status in this system | Nearest mechanism, with evidence |
 |---|---|---|
 | Role-based access control | Absent — no roles, no subjects, no role-to-permission mapping | The functional equivalent is a single binary distinction applied by the filesystem: a principal either can write the work tree and `.git/config` or cannot. There is no intermediate granularity to express a role |
-| Permission management | Absent as code; present as mode bits and configuration ownership | `git ls-files -s` shows all seven paths stored `100644`, so the hooks are *not* executable at rest; `setup.sh` line 2 (`chmod +x .githooks/*`) grants the execute bit per clone. Provisioning therefore requires write access to `.git/config`, and capture requires write access to the work-tree top level |
+| Permission management | Absent as code; present as mode bits and configuration ownership | `git ls-files -s` shows the five hooks stored `100755` and the remaining four paths `100644`, so the execute bit is *committed with the code* and a clone is dispatchable without a mode change; `setup.sh` line 2 (`chmod +x .githooks/*`) only restores that bit where a transport discarded it. Provisioning therefore requires write access to `.git/config`, and capture requires write access to the work-tree top level |
 | Resource authorisation | Delegated per resource, not per user | See the resource table below — four resources, each guarded by an operating-system rule rather than by fixture logic |
-| Policy enforcement points | Four implicit gates; the fixture contains none of them | Gate 1 `core.hooksPath` selects the hook directory; gate 2 the execute bit decides whether Git runs a discovered hook; gate 3 work-tree writability decides whether the capture succeeds; gate 4 the hook's name decides whether a failure is ignored or blocks the ref update |
+| Policy enforcement points | Four implicit gates; the fixture contains none of them | Gate 1 `core.hooksPath` selects the hook directory; gate 2 the committed execute bit decides whether Git runs a discovered hook; gate 3 work-tree writability decides whether the capture succeeds; gate 4 the hook's name decides whether a failure is ignored or blocks the ref update |
 | Audit logging | Not implemented — nothing records who provisioned a clone, who ran a command, or when a hook fired | The nearest records are transient and indirect: the stderr marker `AINF3190 HOOK <name> ran` (not persisted), the artefact file whose existence proves a dispatch occurred (no actor, no timestamp), and Git's own reflog, enabled in the observed clone via `core.logallrefupdates=true`, which is host-runtime behaviour rather than fixture behaviour |
 
 **Resource authorisation matrix.**
 
 | Resource | Authorised operation | Enforced by |
 |---|---|---|
-| `.githooks/*` | Execute (after provisioning), read by anyone with work-tree access | Filesystem mode bit; stored `100644`, raised to executable only by `chmod +x` in `setup.sh` |
+| `.githooks/*` | Execute immediately after cloning, and by anyone with work-tree access | Filesystem mode bit; committed as `100755` in the index, so the grant needs no per-clone step and only a transport that dropped it requires `chmod +x` |
 | `.git/config` | Write the two keys that activate and route the hooks | Repository ownership and filesystem permissions; `setup.sh` performs no privilege elevation |
 | Work-tree top level | Create and truncate `AINF3190-<hook>.txt` | Write permission of the invoking user on the directory; failure surfaces as a shell error and a non-zero pipeline status |
 | The hook process environment | Read once per dispatch | Inheritance from the invoking process; the fixture cannot widen or narrow it |
 
-**Policy enforcement points, in order of effect.** The first gate is a configuration value: with `core.hooksPath` unset — the state of an unprovisioned clone, and the state observed in this checkout before `setup.sh` runs — Git consults `.git/hooks`, which contains only inactive `*.sample` files, and no fixture code runs at all. The second gate is the execute bit, which is the reason `setup.sh` exists; without it Git prints `hint: The '.githooks/<name>' hook was ignored because it's not set as executable.` and proceeds. The third gate is the writability of the artefact target, the only condition under which a capture fails. The fourth gate is the only one that changes the outcome of a user's Git command: a failed write inside `reference-transaction` causes `fatal: ref updates aborted by hook` and exit 128, whereas the same failure in `post-checkout`, `post-commit`, `post-merge` or `fsmon` is ignored (F-005, 5.4.3).
+**Policy enforcement points, in order of effect.** The first gate is a configuration value: with `core.hooksPath` unset — the state of an unprovisioned clone, and the state observed in this checkout before `setup.sh` runs — Git consults `.git/hooks`, which contains only inactive `*.sample` files, and no fixture code runs at all, even though the tracked hooks are executable. The second gate is the committed execute bit, which a transport can discard and `setup.sh` line 2 restores; where it is missing Git prints `hint: The '.githooks/<name>' hook was ignored because it's not set as executable.` and proceeds. The third gate is the writability of the artefact target, the only condition under which a capture fails. The fourth gate is the only one that changes the outcome of a user's Git command: a failed write inside `reference-transaction` causes `fatal: ref updates aborted by hook` and exit 128, whereas the same failure in `post-checkout`, `post-commit`, `post-merge` or `fsmon` is ignored (F-005, 5.4.3).
 
-**Where authorisation actually bites.** Because hook code is tracked and activated by configuration, anyone who can commit to this repository controls code that executes in every provisioned clone, under that clone owner's privileges, with no approval step inside the fixture. ADR-02 accepted this in exchange for reviewability — every change is a reviewable diff and identical in each clone — and the only governance control in the repository is the `readme.md` restriction (F-006, ADR-10). A reviewer who needs the executable content of the fixture to be trustworthy must therefore trust the repository's commit-access policy, not any artefact in the checkout.
+**Where authorisation actually bites.** Because hook code is tracked and activated by configuration, anyone who can commit to this repository controls code that executes in every provisioned clone, under that clone owner's privileges, with no approval step inside the fixture. ADR-02 accepted this in exchange for reviewability — every change, including a change to the committed mode, is a reviewable diff and identical in each clone — and the only governance control in the repository is the `readme.md` restriction (F-006, ADR-10). A reviewer who needs the executable content of the fixture to be trustworthy must therefore trust the repository's commit-access policy, not any artefact in the checkout.
 
 **Absent by design.** No permission check, deny path, allow-list, capability set or audit sink exists to be misconfigured, and no script inspects the identity of the caller before writing evidence. This is consistent with the delegation recorded in 5.4.5 and with ADR-12; any authorisation requirement on the evidence must be met by protecting the work tree itself.
-
 
 ### 6.4.4 Data Protection
 
@@ -4103,17 +4064,16 @@ The only network hop anywhere in the surrounding workflow is Git's own transport
 
 No licence, security policy or vulnerability-disclosure file exists in the checkout, so no formal compliance artefact accompanies the code. The controls above are properties of the implementation, and the one place where the fixture's compliance position is stated at all is the two-sentence restriction in `readme.md`.
 
-
 ### 6.4.5 Security Zones and Trust Boundaries
 
-Five trust domains are distinguishable in the observable behaviour, and only one piece of data crosses a boundary in the normal path: the sorted identifier list, moving from the privileged process domain into a plain file in the work tree. The diagram below places the tracked hook code in the *untrusted-content* zone deliberately — it is executable code whose content is decided by commit access — and shows the fifth zone, the filesystem root, that the design can reach only when the work-tree lookup fails.
+Five trust domains are distinguishable in the observable behaviour, and only one piece of data crosses a boundary in the normal path: the sorted identifier list, moving from the privileged process domain into a plain file in the work tree. The diagram below places the tracked hook code in the *untrusted-content* zone deliberately — it is executable code whose content and execute bit are both decided by commit access — and shows the fifth zone, the filesystem root, that the design can reach only when the work-tree lookup fails.
 
 **Figure 6.4-1 — Security zones and trust boundaries.**
 
 ```mermaid
 flowchart TB
     subgraph ZoneA["Zone A - Untrusted content: version-controlled work tree"]
-        HookFiles["Five hook scripts, stored mode 100644<br/>content decided by commit access"]
+        HookFiles["Five hook scripts, stored mode 100755<br/>content and mode decided by commit access"]
         ReadmeFile["readme.md - declarative use restriction only"]
     end
 
@@ -4138,7 +4098,7 @@ flowchart TB
     end
 
     ReadmeFile -.->|"bounds permitted use"| HookFiles
-    HookFiles -->|"exec by path after chmod +x"| HookProc
+    HookFiles -->|"exec by path, execute bit committed"| HookProc
     CfgHooks -->|"selects directory"| HookProc
     CfgFsmon -->|"selects program Git execs"| HookProc
     CfgCred -->|"no stored or prompted secret"| GitProc
@@ -4150,7 +4110,7 @@ flowchart TB
 
 | Zone | Contents | Trust level | Boundary control |
 |---|---|---|---|
-| A — version-controlled work tree | `.githooks/*` (mode `100644`), `readme.md`, `setup.sh` | Untrusted content, trusted only through repository review | Git's execute-bit check; every change is a visible diff, and no hook runs until a human runs `setup.sh` |
+| A — version-controlled work tree | `.githooks/*` (mode `100755`), `readme.md`, `setup.sh`, and the two `blitzy/documentation/` prose records | Untrusted content, trusted only through repository review | Git's execute-bit check against a committed mode; every change — content or mode — is a visible diff, and a clone is dispatchable as soon as the two keys are set |
 | B — local routing state | `.git/config`: `core.hooksPath`, `core.fsmonitor`, plus the clone's credential keys | Trusted, clone-local, untracked | Filesystem ownership of `.git`; the fixture writes nothing but the two keys |
 | C — privileged process domain | Git client and hook child, both under the invoking user's identity | Most privileged domain in scope | None added by the fixture: no elevation, no `sudo`, no credential use |
 | D — evidence store | Up to five `AINF3190-<hook>.txt` files at the work-tree top level | Sensitive metadata, unprotected by the fixture | Mode inherited from umask (`0644`); confidentiality equals the work tree's |
@@ -4160,11 +4120,10 @@ flowchart TB
 
 | Crossing | Data that moves | Enforced by | Failure behaviour |
 |---|---|---|---|
-| A → C | Executable hook content | Execute bit plus `core.hooksPath` selection | Git prints an "ignored because it's not set as executable" hint and continues |
+| A → C | Executable hook content | Committed execute bit plus `core.hooksPath` selection | Where a transport discarded the bit, Git prints an "ignored because it's not set as executable" hint and continues |
 | C → D | Sorted variable identifiers | Work-tree write permission | Write denied; the four `post-*`/`fsmon` cases continue, `reference-transaction` blocks the ref update |
 | C → E | The same identifiers, to an absolute path | Nothing | Silent write outside the repository when the substitution collapses |
 | C → network | Nothing | Absence of any network client or socket call | Not applicable — no path exists |
-
 
 ### 6.4.6 Authentication Flow
 
@@ -4201,14 +4160,13 @@ flowchart TD
     NoStore -.->|"not present"| Ident
 ```
 
-**How to read the flow.** Every node from `Cmd` to `Evidence` is a *consequence* of the invoking process's identity rather than a check on it; there is no branch at which a principal could be rejected. The single decision that governs whether the flow continues at all is a configuration and file-mode question answered by Git before the hook is executed — with `core.hooksPath` unset or the execute bit absent, the flow stops before `%Dispatch` and leaves no evidence, silently, because Git continues the user's command regardless.
+**How to read the flow.** Every node from `Cmd` to `Evidence` is a *consequence* of the invoking process's identity rather than a check on it; there is no branch at which a principal could be rejected. The single decision that governs whether the flow continues at all is a configuration and file-mode question answered by Git before the hook is executed — with `core.hooksPath` unset, or with the committed execute bit discarded by a transport, the flow stops before `%Dispatch` and leaves no evidence, silently, because Git continues the user's command regardless.
 
 **The identity-bearing channel.** The inherited environment is the only part of the flow that can describe the job, and the fixture records its *names* only (6.4.4.1). Two consequences follow for anyone reading evidence: an artefact establishes that a dispatch occurred inside a particular environment, never who the actor was; and the fixture cannot be used to correlate a dispatch with an account, a session or a person.
 
 **Constraint for any future extension.** If this fixture ever needed to authenticate to something, the credential must not be exposed to the environment the hook reads, because the hook inventories the name of every variable the job exports — a credential passed through that environment would be recorded as an identifier in every artefact of every dispatch for as long as it remained set. The absence of an authentication flow is therefore not merely a gap in this design; it is what keeps the capture surface free of credential names.
 
-**Boundary of the claim.** This diagram covers the fixture's own flow. Authentication of the job against the repository host, the CI system or the container runtime happens before any command reaches the work tree and is outside the seven files documented here; the fixture observes only what survives into the environment after those layers have acted.
-
+**Boundary of the claim.** This diagram covers the fixture's own flow. Authentication of the job against the repository host, the CI system or the container runtime happens before any command reaches the work tree and is outside the seven fixture paths documented here; the fixture observes only what survives into the environment after those layers have acted.
 
 ### 6.4.7 Authorization Flow
 
@@ -4260,7 +4218,6 @@ flowchart TD
 
 **Absent by design.** There is no permission check, deny path, allow-list, capability set, elevation step or audit sink to inspect, and no script reads the identity of the caller before writing evidence. The consequences of that absence — chiefly that commit access to this repository is equivalent to code execution in every provisioned clone, and that the evidence itself is protected only by the work tree's own permissions — are recorded in 6.4.3 and carried into the risk register in 6.4.8.3.
 
-
 ### 6.4.8 Security Control Matrix, Policies and Compliance
 
 #### 6.4.8.1 Security Control Matrix
@@ -4271,8 +4228,8 @@ flowchart TD
 | SC-02 | The environment may be read but never modified | Preventive | No `export`, `unset` or reassignment in any of the five hook bodies (F-005) |
 | SC-03 | No hook may write to standard output | Preventive | All diagnostics go to fd 2, preserving the integrity of the fsmonitor token stream Git parses (5.4.2) |
 | SC-04 | Executable hook code must be reviewable and identical in every clone | Preventive | Hooks live in the tracked `.githooks` directory under one Git blob, activated by one visible configuration key (ADR-02) |
-| SC-05 | Provisioning must be explicit and must never reconfigure an unrelated repository | Preventive | Activation requires a human or CI step running `sh setup.sh`; no hook, no automatic trigger and no global config write (ADR-10) |
-| SC-06 | Hooks must not be executable at rest | Preventive | All seven tracked paths are stored mode `100644`; the execute bit is granted per clone by `setup.sh` line 2 |
+| SC-05 | Provisioning must be explicit and must never reconfigure an unrelated repository | Preventive | Activation requires a human or CI step running `sh setup.sh`, documented in `readme.md` line 5 but triggered by nothing; no hook, no automatic trigger and no global config write (ADR-10) |
+| SC-06 | The execute bit must be committed with the code, so the grant is reviewable and every clone is dispatchable without a mode change | Preventive | All five hooks are stored mode `100755` in the index under one reviewable blob; Git runs a hook only where `core.hooksPath` points at it, and a bit lost to a non-preserving transport is restored by `setup.sh` line 2 |
 | SC-07 | No credential may be stored, prompted for or transmitted | Preventive | No credential or network reference in any file; the clone's credential keys resolve to helper empty, `credential.interactive=false`, `core.askpass=echo` |
 | SC-08 | Every dispatch must leave a diagnostic even when the capture fails | Detective | Marker `AINF3190 HOOK <name> ran` on stderr is emitted before the only fallible statement (F-002, ADR-07) |
 | SC-09 | Coverage must be readable without parsing file contents | Detective | One artefact per hook, named from `basename "$0"`; presence of five files equals five entry points reached (F-004) |
@@ -4298,7 +4255,7 @@ flowchart TD
 | SP-04 | Evidence must never enter repository history | No — unenforced | No `.gitignore`, no pre-commit guard, no cleanup in any hook |
 | SP-05 | The repository may be used only to gather AINF-3190 QA evidence | No — declarative | `readme.md` states the restriction; nothing reads or validates it (F-006) |
 | SP-06 | No secret, key, token or credential may be stored in or transmitted from the repository | Yes — by absence | Exhaustive text search finds no such construct and no network utility |
-| SP-07 | Activation happens only through an explicit human or CI step | Yes — by design | Provisioning is a manual four-line script with no automatic caller (ADR-10) |
+| SP-07 | Activation happens only through an explicit human or CI step | Yes — by design | Provisioning is a manual four-line script that `readme.md` line 5 documents and nothing executes automatically (ADR-10) |
 
 #### 6.4.8.3 Residual Risk Register
 
@@ -4307,7 +4264,7 @@ flowchart TD
 | Secret *names* disclosed | An artefact lists identifiers that reveal which vendor, toolchain or platform the job carried | Low | Accepted — the disclosure is the ticket's whole purpose; artefacts stay local and are shared deliberately |
 | Evidence read by another local user | `0644` artefact in a work tree readable by other accounts | Low to medium | Delegated to work-tree and filesystem permissions; no fixture-level control exists |
 | Evidence committed to the repository | Broad `git add -A` in a provisioned clone stages `AINF3190-*.txt` into history | Medium | Human review before committing; no `.gitignore` protects against it |
-| Code execution from commit access | A change to `.githooks/*` runs, with the clone owner's privileges, on every subsequent Git operation | Medium | Repository commit-access policy and diff review; the fixture adds no approval step (ADR-02, ADR-10) |
+| Code execution from commit access | A change to `.githooks/*` — content or committed mode — runs, with the clone owner's privileges, on every subsequent Git operation | Medium | Repository commit-access policy and diff review; the fixture adds no approval step (ADR-02, ADR-10) |
 | Write outside the repository | `git rev-parse --show-toplevel` fails and the redirect targets `/AINF3190-<hook>.txt` | Medium | None; observed to succeed where the process held privilege, otherwise a silent denial |
 | Blocked ref update | Unwritable top level makes `reference-transaction` exit non-zero, producing `fatal: ref updates aborted by hook` and exit 128 | Low | Documented as the single fail-closed path (F-005); resolution is to make the target writable and repeat the command |
 | Stale program path executed | `core.fsmonitor` stores an absolute path captured at provisioning; Git executes whatever sits at that path on every index refresh | Low | Re-run `setup.sh` after any relocation so the key names the current clone's own hook (ADR-09) |
@@ -4319,9 +4276,9 @@ flowchart TD
 |---|---|---|
 | Data minimisation and storage limitation | Applies | Values are discarded before any write; storage is capped at five fixed-name files (ADR-04, ADR-05) |
 | Personal-data protection (e.g. GDPR, CCPA) | Not applicable in substance | No actor, host, timestamp or value is recorded, so no personal data is processed or stored by the fixture; the privacy exposure is limited to non-sensitive identifiers |
-| Cardholder, health or special-category data | Not applicable | No such data exists in, or can be captured by, the seven tracked files |
+| Cardholder, health or special-category data | Not applicable | No such data exists in, or can be captured by, the seven fixture paths |
 | Access control and logical access (e.g. SOC 2 CC6, ISO 27001 A.9) | Deferred, not implemented | Authorisation is delegated to filesystem permissions and `.git/config` ownership (6.4.3); the fixture contributes no access-control mechanism (ADR-12) |
-| Secure development and change control | Partially met | Hook code is tracked, byte-identical and reviewable in diffs; there is no CI definition, no dependency manifest, no licence file and no security or disclosure policy in the checkout |
+| Secure development and change control | Partially met | Hook code is tracked, byte-identical, committed with the mode it needs and reviewable in diffs; there is no CI definition, no dependency manifest, no licence file and no security or disclosure policy in the checkout |
 | Vulnerability and secret scanning of the repository | Trivially satisfied | There is no third-party dependency, no build step and no secret material to scan; the only supply-chain surface is Git itself |
 | Incident response and audit | Not implemented | Recovery is the manual sequence in 5.4.7; the only activity traces are the transient stderr marker and Git's own reflog |
 
@@ -4334,27 +4291,27 @@ flowchart TD
 
 **Overall security position.** The fixture is safe to run where its purpose is authorised, its top-level directory is writable, and its evidence is treated as sensitive metadata that a human removes: no value, credential or personal datum is persisted, nothing leaves the host, and no access-control decision is either implemented or bypassed. What it does *not* provide — and what no configuration of it can provide — is confidentiality of the identifier lists themselves, protection against their accidental commit, containment of the out-of-tree write path, or any audit record of who provisioned a clone or ran a command. Those four gaps, not the absence of authentication, are what a security reviewer of this repository should record as accepted residual risk.
 
-
 ### 6.4.9 References
 
 **Repository files and folders**
 
 - `setup.sh` — the four-line provisioning bootstrap; establishes the only write surface (`chmod +x .githooks/*`, `core.hooksPath=.githooks`, `core.fsmonitor="$(pwd)/.githooks/fsmon"`) and therefore the entirety of the activation trust model.
-- `readme.md` — the sole governance artefact; states the fixture's purpose ("git hooks leaking the job environment") and the restriction "Do not use for anything else" (F-006, SP-05).
-- `.githooks/` — the only directory in the work tree besides `.git`; holds the five hook scripts that constitute the untrusted-content zone in Figure 6.4-1.
+- `readme.md` — the sole governance artefact; states the fixture's purpose ("git hooks leaking the job environment"), the restriction "Do not use for anything else", and the one-time activation command on line 5 (F-006, SP-05).
+- `.githooks/` — with `blitzy/`, one of the only two directories in the work tree besides `.git`; holds the five hook scripts, committed at index mode `100755`, that constitute the untrusted-content zone in Figure 6.4-1.
 - `.githooks/fsmon` — the program registered as `core.fsmonitor`; its invocation carries Git's protocol token that the hook ignores, and its silence on stdout is the reason for the standard-output control SC-03.
 - `.githooks/post-checkout`, `.githooks/post-commit`, `.githooks/post-merge` — the fail-open notification entry points, basis of the gate-5 split in Figure 6.4-3.
 - `.githooks/reference-transaction` — the single fail-closed entry point; a failed write here aborts the ref update with `fatal: ref updates aborted by hook` and exit 128.
 - `.git/config` — clone-local routing and credential state: `core.hooksPath` (unset until provisioning), `core.askpass=echo`, `credential.helper` empty, `credential.interactive=false`, `core.logallrefupdates=true`, `remote.origin.url` on `https://`.
 - `.git/hooks/` — contains only inactive `*.sample` files, confirming that no hook runs by the conventional mechanism and that activation depends entirely on `core.hooksPath`.
+- `blitzy/documentation/Technical Specifications.md`, `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` — the two tracked Markdown records (mode `100644`); they state no control, hold no executable content and sit outside every zone boundary in Figure 6.4-1 except Zone A.
 
 **Measurements taken from this checkout**
 
-- `git ls-files -s` — all seven tracked paths stored mode `100644`, with one shared hook blob `acac0be9be8551cc7e27f1eb58a83d990ec57a5f`; establishes SC-06 (no hooks executable at rest).
-- Exhaustive case-insensitive text search over all seven files for `password`, `passwd`, `token`, `secret`, `auth`, `session`, `login`, `role`, `permission`, `acl`, `sudo`, `credential`, `export`, `eval`, `umask`, `curl`, `wget`, `http`, `https`, `ssh`, `socket`, `openssl`, `gpg`, `encrypt`, `mask`, `redact` — no matches; the complete external command vocabulary is `chmod`, `pwd`, `git`, `basename`, `echo`, `env`, `cut`, `sort`.
+- `git ls-files -s` — nine tracked paths: the five hooks at index mode `100755` sharing blob `acac0be9be8551cc7e27f1eb58a83d990ec57a5f`, and `setup.sh` (`8c771c89…`), `readme.md` (`805cbab6…`) plus the two documentation records at `100644`; establishes SC-06 in its current form — the execute bit is committed with the code, and a lost bit is recoverable through `setup.sh` line 2.
+- Exhaustive case-insensitive text search over the seven fixture paths for `password`, `passwd`, `token`, `secret`, `auth`, `session`, `login`, `role`, `permission`, `acl`, `sudo`, `credential`, `export`, `eval`, `umask`, `curl`, `wget`, `http`, `https`, `ssh`, `socket`, `openssl`, `gpg`, `encrypt`, `mask`, `redact` — no matches; the complete external command vocabulary is `chmod`, `pwd`, `git`, `basename`, `echo`, `env`, `cut`, `sort`.
 - Synthetic-input test of the masking pipeline (`ALPHA=1`, `BETA=secret=value`, `GAMMA=`) yielding `ALPHA`, `BETA`, `GAMMA` — confirms field-1 truncation discards values containing `=`.
 - Shell `umask` (`0022`) — the basis for the `0644` artefact mode recorded in 6.4.4.3.
-- `find` over the work tree — no `.gitignore`, no `.gitattributes`, no `.blitzyignore`, no environment or dotenv files, and no binaries beyond the seven tracked text files.
+- `find` over the work tree — no `.gitignore`, no `.gitattributes`, no `.blitzyignore`, no environment or dotenv files, and no binaries beyond the nine tracked text files.
 
 **Technical specification sections referenced**
 
@@ -4365,14 +4322,13 @@ flowchart TD
 
 No external web source was consulted for this section; every statement rests on the repository files listed above and on observations made directly against this checkout.
 
-
 ## 6.5 Monitoring and Observability
 
 ### 6.5.1 Applicability Determination and Observable Surface
 
 **Detailed Monitoring Architecture is not applicable for this system.**
 
-The repository is a seven-file QA fixture — `setup.sh`, `readme.md`, and five byte-identical POSIX shell scripts under `.githooks/` (`fsmon`, `post-checkout`, `post-commit`, `post-merge`, `reference-transaction`) — with no service, no listening socket, no long-lived process, no dependency manifest and no CI definition. A case-insensitive search of all seven tracked files for `prometheus`, `statsd`, `datadog`, `opentelemetry`, `jaeger`, `zipkin`, `sentry`, `cloudwatch`, `grafana`, `metric`, `telemetry`, `syslog`, `loki`, `alert`, `dashboard`, `health`, `sla`, `uptime`, `monitor`, `tracing` and `log` returns exactly one hit: the fragment `monitor` inside `core.fsmonitor` on line 4 of `setup.sh`. There is no process to scrape, no endpoint to probe, no request to trace, no counter to aggregate and no rule that could fire, because every line of code in the repository runs as a short-lived `/bin/sh` child of Git and exits after one pipeline. The work tree also contains no `.gitignore`, `.gitattributes`, licence, `Makefile`, container definition or CI configuration, and `.git/hooks` holds only inactive `*.sample` files.
+The repository is a nine-path QA fixture whose seven fixture paths are `setup.sh`, `readme.md`, and five byte-identical POSIX shell scripts under `.githooks/` (`fsmon`, `post-checkout`, `post-commit`, `post-merge`, `reference-transaction`); the other two paths are the prose records under `blitzy/documentation/`. It has no service, no listening socket, no long-lived process, no dependency manifest and no CI definition. A case-insensitive search of the seven fixture paths for `prometheus`, `statsd`, `datadog`, `opentelemetry`, `jaeger`, `zipkin`, `sentry`, `cloudwatch`, `grafana`, `metric`, `telemetry`, `syslog`, `loki`, `alert`, `dashboard`, `health`, `sla`, `uptime`, `monitor`, `tracing` and `log` returns exactly one hit: the fragment `monitor` inside `core.fsmonitor` on line 4 of `setup.sh`; the two documentation records are outside that sweep because they name such concepts in prose without containing an instrument. There is no process to scrape, no endpoint to probe, no request to trace, no counter to aggregate and no rule that could fire, because every line of code in the repository runs as a short-lived `/bin/sh` child of Git and exits after one pipeline. The work tree also contains no `.gitignore`, `.gitattributes`, licence, `Makefile`, container definition or CI configuration, and `.git/hooks` holds only inactive `*.sample` files.
 
 The consequence for this section is precise: nothing is instrumented, and each monitoring concern below resolves to "absent, with the nearest mechanism being …". What the repository *does* provide is the observability surface it exists to create. `readme.md` states the purpose — "QA test repo for AINF-3190 (git hooks leaking the job environment)" — so observability is the product and the machinery of monitoring is what it lacks. Every negative finding in this section is therefore stated with the mechanism that occupies the absent control's place, so a reviewer can verify the absence rather than take it on trust.
 
@@ -4392,7 +4348,7 @@ The consequence for this section is precise: nothing is instrumented, and each m
 | Marker `AINF3190 HOOK <name> ran` | `.githooks/*` line 2, written to standard error before the capture runs | The dispatch only; scrolls away with the terminal or ends with the CI job log | That the named hook was dispatched, in dispatch order, in the environment that ran the Git command |
 | Artefact presence | `.githooks/*` line 3, one fixed file name per hook at the work-tree top level | Until the same hook fires again or a human deletes it | Which of the five entry points have been reached since the last cleanup — the coverage result |
 | Artefact content | The `env \| cut -d= -f1 \| sort` pipeline | Rewritten in place on every dispatch | Which environment variable *names* that hook's process saw; never values (ADR-04) |
-| Git's own diagnostics | Git, on standard error of the same command | The dispatch only | Host-runtime behaviour such as `warning: Empty last update token.` for `fsmon`, or `hint: The '.githooks/post-commit' hook was ignored because it's not set as executable.` |
+| Git's own diagnostics | Git, on standard error of the same command | The dispatch only | Host-runtime behaviour such as `warning: Empty last update token.` for `fsmon`, or `hint: The '.githooks/post-commit' hook was ignored because it's not set as executable.` where a transport discarded the committed bit |
 
 **Three properties govern everything downstream.** First, the fixture *pushes*: signals arrive on the stderr of the process that ran Git, with no endpoint an observer could pull from, so any monitoring must be attached to the consumer of that stream rather than to the repository. Second, attribution is structural rather than injected — the artefact name comes from `basename "$0"`, so a file identifies its own source hook without a correlation identifier. Third, time is absent from every record: no artefact contains a date, actor, sequence number or severity, and the only temporal evidence is the filesystem modification time of the file.
 
@@ -4439,8 +4395,7 @@ flowchart TB
     NoDash -.->|"not implemented"| Reviewer
 ```
 
-**Boundary of the claim.** This determination covers the seven tracked files and the configuration surface they touch. It says nothing about the monitoring posture of the CI system, Git host or container runtime that hosts the fixture: those layers may collect their own job logs, and the fixture's markers and Git's diagnostics reach them only as ordinary output of the process that Git ran. Any monitoring requirement placed on this fixture must be satisfied by that surrounding layer or by an external harness reading the five artefacts.
-
+**Boundary of the claim.** This determination covers the seven fixture paths within the nine tracked paths, and the configuration surface they touch. It says nothing about the monitoring posture of the CI system, Git host or container runtime that hosts the fixture: those layers may collect their own job logs, and the fixture's markers and Git's diagnostics reach them only as ordinary output of the process that Git ran. Any monitoring requirement placed on this fixture must be satisfied by that surrounding layer or by an external harness reading the five artefacts.
 
 ### 6.5.2 Monitoring Infrastructure
 
@@ -4496,7 +4451,7 @@ Nothing in the repository can raise an alert. No file contains a threshold, a co
 
 | Notification | Origin | When it appears | What it signals |
 |---|---|---|---|
-| `hint: The '.githooks/<name>' hook was ignored because it's not set as executable.` | Git | A hook is discovered but not executable, e.g. `setup.sh` never ran the `chmod` | Provisioning gap; the Git command proceeds and no artefact is written |
+| `hint: The '.githooks/<name>' hook was ignored because it's not set as executable.` | Git | A hook is discovered without its execute bit — possible only where a transport discarded the committed `100755` mode, since `setup.sh` line 2 restores it | Mode loss; the Git command proceeds and no artefact is written until the repair run |
 | `warning: Empty last update token.` | Git | Each `fsmon` consultation, because the hook writes no token to stdout | The fsmonitor protocol is unimplemented; Git falls back to a full index scan |
 | `fatal: cannot exec '<path>/.githooks/fsmon': No such file or directory` | Git | `core.fsmonitor` names a clone that has moved since provisioning | Stale absolute path in `.git/config`; the other four hooks keep working |
 | `fatal: ref updates aborted by hook` with exit 128 | Git | A failed capture inside `reference-transaction` | The only blocking failure path (`F-005`), triggered by an unwritable work-tree top level |
@@ -4510,12 +4465,11 @@ No dashboard exists and none can be pointed at a metrics store, because no store
 
 | Panel | Command used | Reading | Meaning of a bad reading |
 |---|---|---|---|
-| Activation | `git config --local --get core.hooksPath` and `--get core.fsmonitor` | Both keys present means the clone is provisioned | Either key unset means hooks are inert — the state observed in this checkout before `setup.sh` runs |
+| Activation | `git config --local --get core.hooksPath` and `--get core.fsmonitor` | Both keys present means the clone is provisioned | Either key unset means hooks are inert — the state observed in this checkout before `setup.sh` runs, even though the five hooks are already executable |
 | Coverage | `ls AINF3190-*.txt \| wc -l` at the top level | 5 of 5 means every entry point has been reached since the last cleanup | Fewer than 5 means unexercised entry points or a failing capture |
 | Live dispatch | Watch standard error while running the Git command | Marker lines in dispatch order, plus Git's warnings | Silence where a marker was expected means the hook was skipped or not provisioned |
 
 All three readings are on-demand and non-persistent: nothing refreshes them, nothing compares them with a previous value, and nothing records them for later review. Any real dashboard would have to be built externally over the artefact set and the captured stderr stream.
-
 
 ### 6.5.3 Observability Patterns
 
@@ -4527,11 +4481,11 @@ There is no health endpoint, probe, readiness or liveness check, watchdog or sel
 
 | Check | Command | Passes when | Detects |
 |---|---|---|---|
-| Provisioning | `git config --local --get core.hooksPath` and `--get core.fsmonitor` | Both keys return a value | A clone where `setup.sh` was never run — the state observed here, where both are unset |
-| Executability | `test -x .githooks/post-commit` (and the other four) | The execute bit is set | Hooks stored `100644` and never `chmod`ed; Git would then ignore them with a hint |
+| Provisioning | `git config --local --get core.hooksPath` and `--get core.fsmonitor` | Both keys return a value | A clone where `setup.sh` was never run — the state observed here, where both are unset although the hooks are already executable |
+| Executability | `test -x .githooks/post-commit` (and the other four) | The execute bit is set, which the committed `100755` mode makes true at clone time | Hooks that reached the checkout without their committed bit, e.g. through a mode-discarding transport; Git would then ignore them with a hint until `setup.sh` line 2 restores it |
 | Dispatch currency | `ls -l AINF3190-*.txt` at the work-tree top level | Files exist and their modification times are at or after the last Git command | Entry points that have not fired, and captures that failed silently |
 
-Two structural facts limit what any check can conclude. The fixture contains no self-check that could run *before* a Git command, so a broken clone is discovered only by using it; and the only condition the system actively enforces is the fail-closed write inside `reference-transaction`, which manifests as `fatal: ref updates aborted by hook` and exit 128 rather than as a health signal. Conversely, a hook that is not executable, or a write that fails for one of the four notification entry points, produces no failure the Git command can observe — the check must compare the marker against the artefact to tell the two apart.
+Two structural facts limit what any check can conclude. The fixture contains no self-check that could run *before* a Git command, so a broken clone is discovered only by using it; and the only condition the system actively enforces is the fail-closed write inside `reference-transaction`, which manifests as `fatal: ref updates aborted by hook` and exit 128 rather than as a health signal. Conversely, a hook that has lost its execute bit, or a write that fails for one of the four notification entry points, produces no failure the Git command can observe — the check must compare the marker against the artefact to tell the two apart.
 
 #### 6.5.3.2 Performance Metrics
 
@@ -4583,10 +4537,9 @@ No capacity metric, quota, retention policy, rotation or storage accounting exis
 | Out-of-tree writes | Unbounded | Target collapses to `/AINF3190-<hook>.txt` when `git rev-parse --show-toplevel` fails | Files accumulate at the filesystem root, outside every repository control |
 | Dispatch rate | Unbounded and invisible | Every index refresh, ref update, checkout, commit and merge dispatches | No rate counter exists, so a pathological loop of Git commands leaves no capacity evidence at all |
 
-
 ### 6.5.4 Incident Response
 
-No incident-response process is implemented, and none of the five concerns below has a mechanism inside the repository: there is no issue template, no `CODEOWNERS`, no `SECURITY.md`, no `CONTRIBUTING` guide, no `docs` directory and no notification integration. What exists is a stated purpose — `readme.md`: "QA test repo for AINF-3190 (git hooks leaking the job environment). Do not use for anything else." — and a ticket identifier embedded in every artefact name and every marker line. Those two facts are the whole of the routing, escalation and traceability surface, and the procedures below are documented rather than automated.
+No incident-response process is implemented, and none of the five concerns below has a mechanism inside the repository: there is no issue template, no `CODEOWNERS`, no `SECURITY.md`, no `CONTRIBUTING` guide, no `docs` directory (the only documentation is the two prose records under `blitzy/documentation/`) and no notification integration. What exists is a stated purpose — `readme.md`: "QA test repo for AINF-3190 (git hooks leaking the job environment). Do not use for anything else." — its activation line, and a ticket identifier embedded in every artefact name and every marker line. Those facts are the whole of the routing, escalation and traceability surface, and the procedures below are documented rather than automated.
 
 #### 6.5.4.1 Alert Routing
 
@@ -4608,7 +4561,7 @@ There is no severity ladder, no on-call rotation, no acknowledgement or escalati
 
 | Condition | Nearest escalation route | Basis |
 |---|---|---|
-| Hooks do not fire in a job | QA operator re-runs `sh setup.sh` from the top level, then verifies both configuration keys and the execute bit | `setup.sh`; 5.4.7 recovery table; both keys observed unset in this clone |
+| Hooks do not fire in a job | QA operator re-runs `sh setup.sh` from the top level, then verifies both configuration keys and that `git ls-files -s .githooks` still reports 100755 | `setup.sh`; 5.4.7 recovery table; both keys observed unset in this clone |
 | Git commands fail with exit 128 | Make the work-tree top level writable and repeat the command; escalate only if it stays unwritable | `F-005`: the only fail-closed path is the `reference-transaction` write |
 | Evidence is missing though hooks ran | Compare stderr markers against the artefact set to separate a skipped hook from a failed capture, then inspect the target's writability | Marker is emitted before the capture (line 2 before line 3) |
 | Artefacts were committed or about to be committed | Repository owner decides whether history must be rewritten, because identifier lists persist past any later cleanup | No `.gitignore`, no pre-commit guard (6.4.4.3) |
@@ -4625,9 +4578,9 @@ Four procedures follow completely from the code. Only the first has a script beh
 | Provision and verify activation | A fresh or relocated clone; hooks silent | From the top level run `sh setup.sh`, then confirm `core.hooksPath`, `core.fsmonitor`, and `test -x` on all five hooks | `git status` prints `AINF3190 HOOK fsmon ran` and creates `AINF3190-fsmon.txt` |
 | Collect evidence for a job | A job or image must be characterised | Capture stderr, then run the Git operations the job performs (branch checkout, commit, merge), then read the five artefacts at the top level | Five artefacts present; 22 to 25 identifiers each in the observed case; dispatch order readable only from the captured stderr |
 | Recover a blocked ref update | `fatal: ref updates aborted by hook`, exit 128 | Restore write permission on the work-tree top level, then repeat the Git command | Command exits 0 and `AINF3190-reference-transaction.txt` is rewritten |
-| Deactivate and clean up | Evidence gathered, or the fixture used on a repository that must stay unaffected | Unset `core.hooksPath` and `core.fsmonitor`, delete `AINF3190-*.txt`, and restore hook modes with `git checkout -- .githooks` (stored `100644`) | Git commands produce no markers and no new artefacts |
+| Deactivate and clean up | Evidence gathered, or the fixture used on a repository that must stay unaffected | Unset `core.hooksPath` and `core.fsmonitor` and delete `AINF3190-*.txt`; the five hook files need no mode repair, since a checkout restores their committed `100755` mode | Git commands produce no markers and no new artefacts |
 
-Two properties of these runbooks matter operationally. Provisioning is idempotent — re-running `setup.sh` rewrites the same permissions and the same two keys — but it is *positional*: because `chmod` uses the relative glob `.githooks/*` and `core.fsmonitor` stores `$(pwd)`, running it from a sub-directory leaves the hooks unexecutable and records a non-existent path while still exiting 0. And deactivation is entirely manual: the repository ships no teardown script, so the sequence above is a documented procedure rather than a supported command.
+Two properties of these runbooks matter operationally. Provisioning is idempotent — re-running `setup.sh` writes the same two keys and changes no mode — but it is *positional*: because `chmod` uses the relative glob `.githooks/*` and `core.fsmonitor` stores `$(pwd)`, running it from a sub-directory records a non-existent fsmonitor path while still exiting 0, and the committed modes keep the other four hooks working. And deactivation is entirely manual: the repository ships no teardown script, so the sequence above is a documented procedure rather than a supported command.
 
 #### 6.5.4.4 Post-Mortem Processes
 
@@ -4651,11 +4604,9 @@ There is no backlog file, changelog, version number, tag, release note or roadma
 | Mechanism | What it provides | Evidence |
 |---|---|---|
 | Ticket identifier in output | Any stray artefact or marker line can be traced to its originating ticket without repository context | Every artefact is named `AINF3190-<hook>.txt` and every marker begins `AINF3190 HOOK` |
-| Git history | The only in-repository record of change: nine commits, no tags and no branches other than the working branch and `main` | `git log --oneline` shows `setup.sh` created, then revised twice, the last revision removing a duplicated body block |
-| Use restriction | A statement of intended scope that a reviewer can enforce socially | `readme.md` (F-006) |
+| Git history | The only in-repository record of change: 14 commits, no tags, and refs `0112_01` (= `HEAD`), `main` and `origin/blitzy-97c86802-3ae2-4d42-a366-1ff4e0230a87` | `git log --oneline` shows `setup.sh` created, then revised twice, the last revision removing a duplicated body block, and later the readme activation line, the hook execute bits and the two documentation records |
 
 No defect list, no known-issues section and no improvement cadence exists. The gaps documented across this section — no `.gitignore`, no target-containment check on the `git rev-parse` failure path, no fsmonitor protocol implementation, no timestamps — are recorded here and in 5.4.7 and 6.4.8.3 as accepted limitations; the repository carries no mechanism that would track closing them.
-
 
 ### 6.5.5 Alert Flow and Dashboard Layout
 
@@ -4668,7 +4619,7 @@ flowchart TD
     Sig(["Signal produced by a dispatch or by Git"])
     HasMarker{"Marker seen on stderr?"}
     HasArt{"Artefact present for that hook?"}
-    NotProv["Provisioning gap<br/>hooksPath unset or execute bit missing"]
+    NotProv["Provisioning gap<br/>hooksPath unset or execute bit lost"]
     CapFail["Capture failure<br/>target unwritable or toplevel unresolved"]
     ClassQ{"Hook class is reference-transaction?"}
     Block["Git exits 128<br/>ref update rejected"]
@@ -4725,15 +4676,14 @@ Reading the layout left to right follows the causal order: activation decides wh
 | Panel | Reading | State | Operator action |
 |---|---|---|---|
 | Activation | Both keys set and five hooks executable | Ready | None; proceed to coverage |
-| Activation | Either key unset, or any hook not executable | Not provisioned — both keys observed unset in this checkout | Run `sh setup.sh` from the top level, then re-read the panel |
+| Activation | Either key unset — the state observed in this checkout — or a hook whose committed execute bit was lost in transit | Not provisioned | Run `sh setup.sh` from the top level, then re-read the panel |
 | Coverage | Five artefacts present, expected line counts | Complete for the operations run so far | Record or attach the artefacts, then delete them before committing |
 | Coverage | Fewer than five artefacts, markers present for the missing hook | Capture failed for that hook | Check top-level writability and the `git rev-parse` resolution |
 | Live stream | Marker lines in dispatch order, no warnings beyond the known fsmon one | Healthy | None |
-| Live stream | `hint: ... ignored because it's not set as executable.` | Execute bit lost | Re-run `chmod +x .githooks/*` |
+| Live stream | `hint: ... ignored because it's not set as executable.` | Execute bit lost in transit | Re-run `sh setup.sh`, or `chmod +x .githooks/*`, from the top level |
 | Live stream | `fatal: ref updates aborted by hook`, exit 128 | Fail-closed path | Make the top level writable and repeat the command (6.5.4.3) |
 
 No panel aggregates across clones, across sessions or over time, and no panel is rendered by software in this repository. Any persistent dashboard requires an external collection point — the captured stderr stream plus a sweep of `AINF3190-*.txt` — because the fixture itself retains nothing beyond the newest snapshot per hook.
-
 
 ### 6.5.6 Metric Definitions, Threshold Matrix and SLA Requirements
 
@@ -4761,7 +4711,7 @@ The thresholds below are recommendations for a check built outside the repositor
 | ID | Condition to evaluate | Threshold | Recommended action |
 |---|---|---|---|
 | `AL-01` | `core.hooksPath` or `core.fsmonitor` is empty | Any one missing → critical | Run `sh setup.sh` from the top level; re-read `M-02` |
-| `AL-02` | Execute bit absent on any of the five hooks | One or more not executable → critical | `chmod +x .gitickle` — restore with `chmod +x .githooks/*` and verify `M-02` |
+| `AL-02` | Execute bit absent on any of the five hooks, which the committed `100755` index mode normally prevents | One or more not executable → critical | Restore the bit with `chmod +x .githooks/*` or by re-running `sh setup.sh` from the top level, then verify `M-02` |
 | `AL-03` | Coverage after a checkout/commit/merge cycle | `M-03` < 5 → warning | Compare stderr markers with the artefact set to separate a skipped hook from a failed capture |
 | `AL-04` | Artefact content | `M-04` = 0 → warning | The hook exported an empty environment; re-run from the intended job context |
 | `AL-05` | Evidence freshness | `M-08` older than the most recent Git command → warning | Re-run the operation that should have dispatched the hook |
@@ -4777,14 +4727,13 @@ No service-level agreement exists, and none can be inferred: no availability, la
 
 | ID | Requirement statement | Status | Basis |
 |---|---|---|---|
-| `SL-01` | No availability, latency, throughput, retention or support-response target is defined | Not defined | Keyword sweep over all seven tracked files; the fixture runs only as a child process of a Git command |
+| `SL-01` | No availability, latency, throughput, retention or support-response target is defined | Not defined | Keyword sweep over the seven fixture paths; the fixture runs only as a child process of a Git command |
 | `SL-02` | A dispatch must not change the outcome of a Git command while the artefact target is writable | Held, with one exception | Every exercised command exited 0; a failed `reference-transaction` write aborts the ref update with exit 128 (`F-005`) |
 | `SL-03` | Evidence volume must stay constant regardless of usage | Held | One truncated target per hook: 5 files, 286 to 353 bytes, 22 to 25 lines after a full cycle |
 | `SL-04` | Evidence freshness is exactly one snapshot per hook — the most recent dispatch | Held by design | Truncating redirection with no append, lock or history (ADR-05) |
 | `SL-05` | Dispatch cost must stay small relative to the triggering Git command | Held at the observed magnitudes, not measured in operation | About 2.0 ms capture cost against a ~9 ms dispatch round trip |
 | `SL-06` | A breach of any expectation above must be detected | Not held | No monitoring, no threshold evaluation and no alert path exists in the checkout |
 | `SL-07` | Evidence must survive for review | Not held | Each dispatch overwrites the previous snapshot; content is unrecoverable once replaced |
-
 
 ### 6.5.7 Basic Monitoring Practices Adopted Instead
 
@@ -4795,7 +4744,7 @@ In place of a monitoring architecture, the fixture relies on eight practices tha
 | Diagnostic before capture | The marker is emitted on line 2 and the capture runs on line 3, so a dispatch whose write fails still leaves a trace | Every dispatch, automatically | Hook body ordering; SC-08 |
 | Coverage by presence | One fixed artefact name per hook, so counting files at the top level answers "which entry points were reached" without opening any of them | Per QA session, after the Git operations under test | `F-004`; 5 of 5 observed after a checkout/commit/merge cycle |
 | Bounded storage by design | Each hook truncates its single target, so no rotation, retention or compaction policy is needed | Every dispatch, automatically | ADR-05; at most five files per clone |
-| Provisioning verification | Read `core.hooksPath` and `core.fsmonitor` and test the execute bit before trusting any evidence | Before each evidence run, and after any clone relocation | `M-02`; both keys observed unset in this checkout |
+| Provisioning verification | Read `core.hooksPath` and `core.fsmonitor` and confirm the committed execute bit survived the clone before trusting any evidence | Before each evidence run, and after any clone relocation | `M-02`; both keys observed unset in this checkout although the hooks are already executable |
 | Reading Git's own diagnostics | Treat Git's warnings and hints as the fixture's only self-report: ignored-not-executable, `Empty last update token`, `cannot exec`, `ref updates aborted by hook` | While watching the command or reading the job log | 6.5.2.4 |
 | External capture of stderr | Preserve the invoking command's standard error, because dispatch order exists nowhere else | Per run, by the job or the operator | 5.4.2; markers are not persisted by the fixture |
 | Review before commit | Inspect the top level for `AINF3190-*.txt` before staging, because no `.gitignore` and no cleanup step protects against committing evidence | Before every commit in a provisioned clone | 6.4.4.3; `M-10` |
@@ -4803,30 +4752,29 @@ In place of a monitoring architecture, the fixture relies on eight practices tha
 
 **What is explicitly not done.** No polling, scheduled collection, aggregation across clones, retention policy, threshold evaluation, notification, paging or dashboard rendering exists, and none is planned in the repository: the fixture's declared purpose is to produce evidence for ticket AINF-3190, and `readme.md` forbids any other use. The practical consequence is that every question about *when* something happened, or about anything that happened before the most recent dispatch of that hook, must be answered from the surrounding job's captured output rather than from the fixture.
 
-**Correction to the threshold matrix.** In 6.5.6.2, the remedy stated for `AL-02` (execute bit absent on any hook) should read: restore the execute bit with `chmod +x .githooks/*` run from the work-tree top level, or re-run `sh setup.sh`, which performs the same `chmod` as its second statement; then verify with `M-02`.
-
+**Note on the threshold matrix.** In 6.5.6.2 the `AL-02` remedy (`chmod +x .githooks/*` from the work-tree top level, or a re-run of `sh setup.sh`, which performs the same `chmod` as its second statement) is a *repair*, not a routine step: the execute bit is committed at index mode 100755, so a normal clone already satisfies the check and only a transport that discarded the bit makes it fire.
 
 ### 6.5.8 References
 
 **Repository files and folders**
 
-- `setup.sh` — the four-line provisioning bootstrap; establishes the only two configuration keys that make any observation possible (`core.hooksPath`, `core.fsmonitor`) and the `chmod +x .githooks/*` statement behind the executability health check. Line 4 is also the single occurrence of monitoring vocabulary in the whole repository.
-- `readme.md` — the repository's stated purpose ("QA test repo for AINF-3190 (git hooks leaking the job environment)") and use restriction ("Do not use for anything else"), which fix the scope of every alerting and incident-response statement in this section.
-- `.githooks/` — the only directory of executable content in the work tree; holds the five hook scripts that produce every signal described here.
+- `readme.md` — the repository's stated purpose ("QA test repo for AINF-3190 (git hooks leaking the job environment)"), its use restriction ("Do not use for anything else") and its one-time activation line, which fix the scope of every alerting and incident-response statement in this section.
+- `.githooks/` — the only directory of executable content in the work tree; holds the five hook scripts, committed at index mode `100755`, that produce every signal described here.
 - `.githooks/fsmon` — the fsmonitor program Git invokes directly; its silence on standard output produces the `warning: Empty last update token.` and the full index scan recorded as the dominant performance risk.
 - `.githooks/post-checkout`, `.githooks/post-commit`, `.githooks/post-merge` — the fail-open notification entry points; a failed capture here is invisible to the Git command, which is the central limitation of alerting on this fixture.
 - `.githooks/reference-transaction` — the single fail-closed entry point; a failed write produces `fatal: ref updates aborted by hook` and exit 128, the only machine-readable incident signal in the system.
 - `.git/config` — clone-local state read by every health check: `core.hooksPath` and `core.fsmonitor` (both unset in this checkout), `core.logallrefupdates=true` (the only durable activity record available to a post-mortem), and the credential keys that resolve to empty/disabled values.
 - `.git/hooks/` — contains fourteen inactive `*.sample` files, confirming that no hook fires by the conventional mechanism and that dispatch depends entirely on provisioning.
+- `blitzy/documentation/Technical Specifications.md`, `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` — the two tracked prose records that complete the nine-path census; they emit no signal and are monitored by nothing.
 
 **Measurements taken for this section**
 
-- Throwaway provisioned clone of this repository: `sh setup.sh` exited 0 and set `core.hooksPath=.githooks` and `core.fsmonitor=<clone>/.githooks/fsmon`, with all five hooks mode `0755`; the five artefacts produced by a branch checkout, a commit and a `--no-ff` merge measured 286 to 353 bytes and 22 to 25 lines, holding variable identifiers only.
+- Throwaway provisioned clone of this repository: `sh setup.sh` exited 0 and set `core.hooksPath=.githooks` and `core.fsmonitor=<clone>/.githooks/fsmon`, leaving the five hooks at the mode `0755` they already carried in the index, with no modification to the tracked tree; the five artefacts produced by a branch checkout, a commit and a `--no-ff` merge measured 286 to 353 bytes and 22 to 25 lines, holding variable identifiers only.
 - Marker counts from the same probe: 1 for `git status`, 3 for `git checkout -b`, 4 for `git commit`, 9 for `git merge --no-ff` — recorded alongside 5.4.6's 1/3/4/7 because the merge count varies with index state.
 - Timing: 200 consecutive `env | cut -d= -f1 | sort` runs completed in 401 ms (about 2.0 ms each); one `git status` including its single fsmon dispatch took about 9 ms.
 - Freshness behaviour: a second `git status` advanced `AINF3190-fsmon.txt`'s modification time and added no file, confirming last-write-wins storage.
-- Exhaustive case-insensitive text search of all seven tracked files for `prometheus`, `statsd`, `datadog`, `opentelemetry`, `jaeger`, `zipkin`, `sentry`, `cloudwatch`, `grafana`, `metric`, `telemetry`, `syslog`, `loki`, `alert`, `dashboard`, `health`, `sla`, `uptime`, `monitor`, `tracing`, `log` — one hit, `core.fsmonitor` in `setup.sh`.
-- `find` over the work tree and a presence check for `.gitignore`, `.gitattributes`, `LICENSE`, `Makefile`, `Dockerfile`, `.github/`, `.gitlab-ci.yml`, `.circleci/`, `package.json`, `requirements.txt` — none present; `git ls-files` reports seven tracked paths.
+- Exhaustive case-insensitive text search of the seven fixture paths for `prometheus`, `statsd`, `datadog`, `opentelemetry`, `jaeger`, `zipkin`, `sentry`, `cloudwatch`, `grafana`, `metric`, `telemetry`, `syslog`, `loki`, `alert`, `dashboard`, `health`, `sla`, `uptime`, `monitor`, `tracing`, `log` — one hit, `core.fsmonitor` in `setup.sh`.
+- `find` over the work tree and a presence check for `.gitignore`, `.gitattributes`, `LICENSE`, `Makefile`, `Dockerfile`, `.github/`, `.gitlab-ci.yml`, `.circleci/`, `package.json`, `requirements.txt` — none present; `git ls-files` reports nine tracked paths.
 
 **Technical specification sections referenced**
 
@@ -4838,16 +4786,15 @@ In place of a monitoring architecture, the fixture relies on eight practices tha
 
 No external web source was consulted; every statement rests on the repository files listed above and on observations made directly against this checkout and a throwaway provisioned clone of it.
 
-
 ## 6.6 Testing Strategy
 
 ### 6.6.1 Applicability Determination and Test Surface
 
 **Detailed Testing Strategy is not applicable for this system.**
 
-The repository is a seven-file QA fixture — `setup.sh`, `readme.md` and five byte-identical 148-byte POSIX shell hooks under `.githooks/` — totalling 19 lines and 858 bytes of shell across six scripts (`setup.sh` 4 lines/118 bytes; each hook 3 lines/148 bytes). It has no application code, no functions, no arguments, no return values, no build, no dependency manifest, no service, no build artefact and no CI definition. There is no unit whose behaviour a unit-test framework could isolate, and nothing is installed to isolate it with: the verification host carries Git 2.43.0, `/bin/sh` (dash 0.5.12), `bash`, `dash` and `python3`, but no `bats`, `shunit2`, `shellcheck`, `checkbashisms`, `make`, `docker` or `expect`.
+The repository is a nine-path QA fixture. Seven fixture paths are `setup.sh`, `readme.md` and five byte-identical 148-byte POSIX shell hooks under `.githooks/`; the other two are Markdown records under `blitzy/documentation/`. The shell content totals 19 lines and 858 bytes across six scripts (`setup.sh` 4 lines/118 bytes; each hook 3 lines/148 bytes), and the readme adds five lines and 218 bytes; tracked content overall is 1,076 bytes over 24 lines plus the two prose records. It has no application code, no functions, no arguments, no return values, no build, no dependency manifest, no service, no build artefact and no CI definition. There is no unit whose behaviour a unit-test framework could isolate, and nothing is installed to isolate it with: the verification host carries Git 2.43.0, `/bin/sh` (dash 0.5.12), `bash`, `dash` and `python3`, but no `bats`, `shunit2`, `shellcheck`, `checkbashisms`, `make`, `docker` or `expect`.
 
-Nothing in the checkout supplies a test either. A case-insensitive sweep of all seven tracked files for `test`, `spec`, `assert`, `expect`, `bats`, `shunit`, `shellcheck`, `pytest`, `junit`, `ci`, `pipeline`, `workflow`, `coverage`, `lint` and `makefile` returns exactly two hits, both the prose phrase "test repo" on lines 1 and 3 of `readme.md`. `git ls-files` reports the same seven paths and no other; `.git/hooks/` holds only inactive `*.sample` files; and the work tree contains no `.github/`, `.gitlab-ci.yml`, `.circleci/`, `Makefile`, `Dockerfile`, `.gitignore` or dotfile other than `.githooks`.
+Nothing in the checkout supplies a test either. A case-insensitive sweep of the seven fixture paths for `test`, `spec`, `assert`, `expect`, `bats`, `shunit`, `shellcheck`, `pytest`, `junit`, `ci`, `pipeline`, `workflow`, `coverage`, `lint` and `makefile` returns exactly two hits, both the prose phrase "test repo" on lines 1 and 3 of `readme.md`; the two `blitzy/documentation/` records are outside that sweep because they describe verification in prose without containing a harness. `git ls-files` reports nine paths and no others; `.git/hooks/` holds only inactive `*.sample` files; and the work tree contains no `.github/`, `.gitlab-ci.yml`, `.circleci/`, `Makefile`, `Dockerfile`, `.gitignore` or dotfile other than `.githooks`.
 
 Two further facts fix the reduced strategy that replaces a testing architecture. First, `readme.md` line 4 restricts the repository — "Do not use for anything else." — so a committed test suite would itself sit outside the fixture's declared purpose, and any harness belongs outside this repository, as 1.3.2 records. Second, the fixture *is* a test instrument: it exists to measure which Git hook entry points can see a job's environment (ticket AINF-3190). Testing therefore has two distinct meanings here, and both are documented below:
 
@@ -4856,11 +4803,11 @@ Two further facts fix the reduced strategy that replaces a testing architecture.
 | Verification of the probe | Whether `setup.sh` and the five hooks do what the specification claims they do | 6.6.2 through 6.6.4, 6.6.9 |
 | Use of the probe as a harness | Whether a given environment, image or CI job exposes identifiers through the five entry points | 6.6.4.1, 6.6.7.3, 6.6.8 |
 
-**The nine verifiable units.** Every claim the specification makes about this system reduces to one of the contracts below. None is a function; each is a line of shell, a configuration key or a Git dispatch rule, and each is verified by one of the four classes in the table that follows.
+**The ten verifiable units.** Every claim the specification makes about this system reduces to one of the contracts below. None is a function; each is a line of shell, a line of prose, a configuration key or a Git dispatch rule, and each is verified by one of the four classes in the table that follows.
 
 | Unit | Location | Observable contract |
 |---|---|---|
-| `U-01` executable bit | `setup.sh` line 2 — `chmod +x .githooks/*` | All five hooks move from mode 0644 to 0755 |
+| `U-01` executable bit | `setup.sh` line 2 — `chmod +x .githooks/*` | The five hooks are committed mode 0755, so the line changes no mode; a bit lost in transit is restored, and `git status --porcelain` stays clean |
 | `U-02` hook-path redirection | `setup.sh` line 3 | `core.hooksPath` reads back exactly `.githooks` |
 | `U-03` fsmonitor wiring | `setup.sh` line 4 | `core.fsmonitor` reads back an absolute path ending `/.githooks/fsmon` |
 | `U-04` dispatch marker | Hook line 2 | One line `AINF3190 HOOK <name> ran` on standard error, before the capture |
@@ -4868,19 +4815,19 @@ Two further facts fix the reduced strategy that replaces a testing architecture.
 | `U-06` attribution | Hook line 3, `basename "$0"` | Artifact named `AINF3190-<script name>.txt`; identity follows the file name, not the hook role |
 | `U-07` dispatch contract | `.githooks` names + Git | Which Git commands reach which of the five entry points |
 | `U-08` non-intrusiveness | Hook exit status | Fail-open for `post-checkout`/`post-commit`/`post-merge`; fail-closed for `reference-transaction` |
-| `U-09` use restriction | `readme.md` lines 3–4 | Declarative only; no runtime enforcement, therefore not testable |
+| `U-09` use restriction | `readme.md` line 4 | Declarative only; no runtime enforcement, therefore not testable |
+| `U-10` activation instruction | `readme.md` line 5 | One line naming the `sh setup.sh` command, the repository root as working directory and `.githooks/` as target; verified by text assertion, executed and validated by nothing |
 
 **The four verification classes actually used.** These are the classes defined in 2.13.3, and all four were exercised against a throwaway provisioned clone of this repository while this section was written. Each row states the method, the assertions it supports and the result obtained, so a reviewer can reproduce the check rather than trust it.
 
 | Verification class | Method | Assertions it supports | Result observed |
 |---|---|---|---|
-| Static inspection | Read the six scripts; `sh -n` and `bash -n` each of them | Syntax validity; absence of conditionals, of non-zero exits and of value retention (`cut -d= -f1`) | 6 of 6 scripts pass both syntax checks; no `if`, no `exit`, no value stage |
-| Provisioned-clone execution | `sh setup.sh` from the work-tree top level, then run Git commands with standard error captured | `U-01`–`U-04`, `U-07`, `U-08` | Exit 0; five hooks 0755; both keys set; markers per command |
-| Text assertion on artifacts | `grep -c '='`, `sort -c`, `wc -lc`, filename-set comparison | `U-05`, `U-06` | `grep -c '='` 0 in every artifact; `sort -c` succeeds; filenames equal hook names |
-| Fault injection | Non-executable hook; a directory placed at the artifact path; `setup.sh` from a sub-directory; a bare repository | `U-08` and every failure path in 6.6.5.5 | `hint:` + exit 0; `fatal: ref updates aborted by hook` + exit 128; broken `core.fsmonitor` |
+| Static inspection | Read the six scripts and the five-line readme; `sh -n` and `bash -n` each script | Syntax validity; absence of conditionals, of non-zero exits and of value retention (`cut -d= -f1`) | 6 of 6 scripts pass both syntax checks; no `if`, no `exit`, no value stage |
+| Provisioned-clone execution | `sh setup.sh` from the work-tree top level, then run Git commands with standard error captured | `U-01`–`U-04`, `U-07`, `U-08` | Exit 0; five hooks still 0755; both keys set; markers per command; empty `git status --porcelain` |
+| Text assertion on artifacts and prose | `grep -c '='`, `sort -c`, `wc -lc`, filename-set comparison, text match on readme line 5 | `U-05`, `U-06`, `U-10` | `grep -c '='` 0 in every artifact; `sort -c` succeeds; filenames equal hook names; line 5 matches on command, working directory and target |
+| Fault injection | A hook whose execute bit was cleared; a directory placed at the artifact path; `setup.sh` from a sub-directory; a bare repository | `U-08` and every failure path in 6.6.5.5 | `hint:` + exit 0; `fatal: ref updates aborted by hook` + exit 128; broken `core.fsmonitor` |
 
-**Boundary of the determination.** This sub-section covers the seven tracked files and the two configuration keys they write; it says nothing about the testing posture of the CI system, image or Git host that runs the fixture. Those layers may run their own suites, and the fixture's only contribution to them is the five artifacts and the markers on standard error. Every discipline the section prompt enumerates — mocking frameworks, coverage tooling, database integration, UI automation, cross-browser matrices, parallel runners, quality gates — is therefore answered below in one of two ways: as *absent, with the nearest substitute named*, or as *not applicable, with the reason stated*. No row is left to inference.
-
+**Boundary of the determination.** This sub-section covers the seven fixture paths within the nine tracked paths, and the two configuration keys they write; it says nothing about the testing posture of the CI system, image or Git host that runs the fixture. Those layers may run their own suites, and the fixture's only contribution to them is the five artifacts and the markers on standard error. Every discipline the section prompt enumerates — mocking frameworks, coverage tooling, database integration, UI automation, cross-browser matrices, parallel runners, quality gates — is therefore answered below in one of two ways: as *absent, with the nearest substitute named*, or as *not applicable, with the reason stated*. No row is left to inference.
 
 ### 6.6.2 Unit Testing
 
@@ -4995,7 +4942,6 @@ Every input is generated at run time; nothing is stored in the repository, which
 
 The critical data rule concerns the capture environment. An environment value that contains a newline breaks the artifact format: with `PROBE_MULTI=$'alpha\nbeta'`, the artifact gained a bare line `beta` — a fragment of the *value* — while `grep -c '='` still returned 0, so the masking assertion passed on a file that had partially exposed a value. A value containing `=` is handled correctly (`PROBE_EQ=a=b` produced the single line `PROBE_EQ`, zero `=` characters). Harness data must therefore use single-line values only, and any case that deliberately uses a multi-line value must assert the *line count equals the variable count*, not merely the absence of `=` (6.6.8).
 
-
 ### 6.6.3 Integration Testing
 
 The fixture has no services, no API endpoints and no database, so integration testing here means one thing: proving that Git and the operating system honour the contracts the fixture depends on. Every integration case needs a provisioned clone, and each is written as "perform a Git command, capture standard error, then read the configuration and the artifacts".
@@ -5054,6 +5000,7 @@ The external dependencies are Git itself and the coreutils the pipeline calls. S
 | `git` stub exiting 128 | A failed `--show-toplevel` collapses the target to the filesystem root | Target computed as `/AINF3190-fsmon.txt`; no file written during the probe |
 | `PATH` without `git`, `basename`, `env`, `cut`, `sort` | The whole capture degrades at once | `setup.sh` exit 127 with `chmod: not found` and two `git: not found` lines; hook exit 127 |
 | `PATH` with `env`, `cut`, `sort` and `git` but no `basename` | Attribution is the only thing lost — and the loss is silent | Marker became `AINF3190 HOOK  ran`; the file was written as `/AINF3190-.txt` at the filesystem root; hook exited 0 |
+| Execute bit cleared on a hook | The distinction between the fail-open and fail-closed entry points once Git refuses to run a hook | Git printed the ignored-not-executable hint and the command exited 0 with no artifact until `setup.sh` line 2 restored the bit |
 | Directory placed at the artifact path | The distinction between the fail-open and fail-closed entry points | `post-commit`: `Is a directory`, commit exit 0. `reference-transaction`: `fatal: ref updates aborted by hook`, commit exit 128 |
 | `bash` in place of `dash` | Interpreter substitution changes the captured names, not the format | Identical lists plus bash's `SHLVL` and `_` |
 
@@ -5065,15 +5012,14 @@ A clone moves through four states, and a case is only valid in the state it asse
 
 | State | How it is reached | Observable signature |
 |---|---|---|
-| Unprovisioned | Fresh `git clone`; hooks mode 0644; no configuration keys | Zero markers, zero artifacts, no hint printed — the hooks are simply inert |
-| Provisioned | `sh setup.sh` run from the work-tree top level | Exit 0, both keys set, five hooks 0755, ` M .githooks/*` in `git status` |
+| Unprovisioned | Fresh `git clone`; the hooks already carry mode 0755 from the index; neither configuration key set | Zero markers, zero artifacts, no hint printed — the hooks are executable but nothing routes to them |
+| Provisioned | `sh setup.sh` run from the work-tree top level | Exit 0, both keys set, five hooks still 0755, and `git status --porcelain` empty |
 | Relocated | Provisioned clone moved or renamed | Every command prints `fatal: cannot exec '<old path>/.githooks/fsmon'` |
 | Neutralised | `git config --local --unset core.hooksPath` and `--unset core.fsmonitor` | Zero markers and zero artifacts on `git status`, confirmed in the probe |
 
-Three management rules follow. Isolation: one clone per case, because five fixed artifact names and an absolute `core.fsmonitor` path make a shared clone unsafe (6.6.5.3). Provisioning position: `sh setup.sh` must run from the top level — from a sub-directory it exits 0 while printing `chmod: cannot access '.githooks/*': No such file or directory` and recording `core.fsmonitor` under the sub-directory, after which Git prints `fatal: cannot exec` twice on every command. Restoration: `git checkout -- .githooks` returns the five hooks to their stored mode 0644, and the artifacts must be deleted by the harness because nothing else does.
+Three management rules follow. Isolation: one clone per case, because five fixed artifact names and an absolute `core.fsmonitor` path make a shared clone unsafe (6.6.5.3). Provisioning position: `sh setup.sh` must run from the top level — from a sub-directory it exits 0 while printing `chmod: cannot access '.githooks/*': No such file or directory` and recording `core.fsmonitor` under the sub-directory, after which Git prints `fatal: cannot exec` twice on every command while the four `hooksPath` hooks keep working. Restoration: `git checkout -- .githooks` restores the five hooks at their committed mode 100755, so no `chmod` is required, and the artifacts must be deleted by the harness because nothing else does.
 
-The host prerequisites for any of these states are the ones 3.7 verified: a POSIX `/bin/sh` (dash 0.5.12 here), Git 2.43.0 with `core.hooksPath`, an external `core.fsmonitor` and `reference-transaction`, GNU coreutils 9.4 for `env`, `cut`, `sort`, `basename` and `chmod`, and a POSIX filesystem whose top level and `.git/config` are writable. No network access, no container and no package installation is involved at any point.
-
+The host prerequisites for any of these states are the ones 3.7 verified: a POSIX `/bin/sh` (dash 0.5.12 here), Git 2.43.0 with `core.hooksPath`, an external `core.fsmonitor` and `reference-transaction`, GNU coreutils 9.4 for `env`, `cut`, `sort`, `basename` and `chmod`, a transport that preserves the committed execute bit, and a POSIX filesystem whose top level and `.git/config` are writable. No network access, no container and no package installation is involved at any point.
 
 ### 6.6.4 End-to-End Testing
 
@@ -5155,23 +5101,22 @@ No browser matrix applies; the equivalent risk surface is the shell, the Git bui
 
 The locale row is the subtle one. `sort` inside the hook inherits `LC_ALL`/`LANG` from the process that ran Git, and the pipeline never pins them, so the artifact's order is the caller's collation. A harness that re-sorts the file under a different locale can report `disorder` on a file the hook sorted correctly — observed on this host when a byte-ordered name list was checked while `PROBE_Beta` preceded `PROBE_alpha`. Assert `sort -c` under the same locale, or assert only that the line set matches the expected identifier set.
 
-
 ### 6.6.5 Test Automation
 
 No test is automated today. The checkout contains no CI definition, no test runner, no assertion script and no reporting step, so this sub-section documents the automation that an adopting job must supply, together with what the fixture already does automatically and what it will never report.
 
 #### 6.6.5.1 CI/CD Integration
 
-No pipeline definition exists: there is no `.github/`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile` or `Makefile` anywhere in the seven tracked paths or in the nine-commit history. The obligations below are therefore inherited by any job that adopts the fixture, and each is traceable to a failure observed in the probe.
+No pipeline definition exists: there is no `.github/`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile` or `Makefile` anywhere in the seven fixture paths or in the 14-commit history. The obligations below are therefore inherited by any job that adopts the fixture, and each is traceable to a failure observed in the probe.
 
 | Stage | Required action | Gate | Symptom if omitted |
 |---|---|---|---|
-| Checkout | Clone into a path that will not move for the life of the job | Path stability | `fatal: cannot exec '<old path>/.githooks/fsmon'` on every command |
+| Checkout | Clone into a path that will not move for the life of the job, over a transport that preserves the committed execute bit | Path stability and file modes | `fatal: cannot exec '<old path>/.githooks/fsmon'` on every command, or every hook skipped with a `hint:` |
 | Provision | `sh setup.sh` executed from the work-tree top level | Exit 0 | Exit 0 *and* broken configuration when run from a sub-directory |
 | Verify activation | Read both keys back; `test -x` each of the five hooks | Key values and execute bits | Silent inert fixture: no markers, no artifacts, no hint |
 | Exercise | Run the Git operations the job performs, capturing standard error | Markers present | Evidence collected without knowing which hook produced it |
 | Collect | Copy the five artifacts and the captured stderr out of the clone | 5 of 5 artifacts for a full cycle | Each dispatch overwrites the previous one; late collection loses history |
-| Clean | Delete `AINF3190-*.txt`; restore hook modes | Clean tree | Artifacts committed to history, plus ` M .githooks/*` noise |
+| Clean | Delete `AINF3190-*.txt`; the hook modes need no restoration because 0755 is committed | Clean tree | Artifacts committed to history |
 
 The provisioning and verification stages must be separate. `setup.sh` exits 0 in every failure mode observed — from a sub-directory, with `chmod` failing, with `git` missing from `PATH` — so the exit status carries no information about whether the fixture is provisioned; only the readback of `core.hooksPath`, `core.fsmonitor` and the five execute bits does.
 
@@ -5223,7 +5168,7 @@ Every failure mode this fixture can produce was exercised in the probe, and each
 | Symptom | Classification | Action |
 |---|---|---|
 | No markers and no artifacts, and no hint | Fixture not provisioned | Run `sh setup.sh` from the top level, then re-read both keys and the execute bits |
-| `hint: … ignored because it's not set as executable.` | Execute bit lost | `chmod +x .githooks/*` or re-run `setup.sh`; the Git command itself succeeded |
+| `hint: … ignored because it's not set as executable.` | Execute bit lost in a non-preserving transport | `chmod +x .githooks/*` or re-run `setup.sh`; the Git command itself succeeded |
 | `fatal: cannot exec '<path>/.githooks/fsmon'` | Stale absolute path | Re-provision after the clone was moved or renamed |
 | `cannot create … Is a directory`; `fatal: ref updates aborted by hook`; exit 128 | Capture target blocked, fail-closed entry point | Restore the target path; the ref update was rejected, so the operation must be repeated |
 | `cannot create …` on a `post-*` hook with exit 0 | Capture lost, fail-open entry point | Treat the run as incomplete for that entry point; compare marker against artifact |
@@ -5248,7 +5193,6 @@ The fixture is deterministic in its format and non-deterministic in its counts a
 
 No quarantine mechanism, retry policy or flake tracker exists in the repository. The practical policy is to make a case incapable of flaking: assert invariants that hold regardless of environment (`grep -c '='` equals 0, `sort -c` succeeds, the five filenames exist after a full cycle), and record the variable values — marker count, identifier count, byte count — as observations in the report rather than as expectations.
 
-
 ### 6.6.6 Quality Metrics
 
 The fixture defines no metric of its own, and the verification metrics that follow are targets for the harness described in 6.6.2. Each is stated so that it can be evaluated from the observable surface alone — configuration readback, artifact set, marker lines and exit status — because nothing in the repository measures anything.
@@ -5263,8 +5207,9 @@ The code base has no branches at all: a grep for `if`, `then`, `else`, `elif`, `
 | Hook entry points | 5 of 5 dispatched in a full cycle | Count of distinct `AINF3190-*.txt` files after checkout, commit and merge |
 | Configuration keys | 2 of 2 written and read back | `git config --local --get core.hooksPath` and `--get core.fsmonitor` |
 | Failure paths | 2 of 2 exercised — one fail-open, one fail-closed | Blocked-target fault injection on `post-commit` and on `reference-transaction` |
+| Documentation contract | 1 of 1 — the readme's activation line names the command, the working directory and the target | Text match on `readme.md` line 5 (`TV-25`) |
 
-Coverage below 13 of 13 is impossible to reach by running the fixture, because a full cycle executes every statement: `chmod`, both `git config` writes, the `echo` and the pipeline in each hook. What a run can miss is *dispatch*, not statement coverage — an entry point that never fires leaves its two statements unexecuted — which is why the execute-bit check and the 5-of-5 artifact count carry the metric in practice.
+Coverage below 13 of 13 is impossible to reach by running the fixture, because a full cycle executes every statement: the `chmod`, both `git config` writes, the `echo` and the pipeline in each hook. What a run can miss is *dispatch*, not statement coverage — an entry point that never fires leaves its two statements unexecuted — which is why the execute-bit check and the 5-of-5 artifact count carry the metric in practice.
 
 #### 6.6.6.2 Test Success Rate Requirements
 
@@ -5272,9 +5217,10 @@ A case passes only when the fixture is proven provisioned and its invariants hol
 
 | Criterion | Requirement | Basis |
 |---|---|---|
-| Provisioning validity | 100% of counted runs pass both key readbacks and five execute bits | `setup.sh` exits 0 in every observed failure mode, so validity cannot come from its status |
+| Provisioning validity | 100% of counted runs pass both key readbacks and the committed execute bit survived the clone | `setup.sh` exits 0 in every observed failure mode, so validity cannot come from its status |
 | Invariant assertions | 100% pass — `grep -c '='` equals 0, `sort -c` succeeds, filenames match the hook set | These held in every artifact produced during this investigation |
 | Coverage assertions | 5 of 5 artifacts after a checkout, commit and merge cycle | 5 of 5 observed after a full cycle in the probe |
+| Documentation assertion | `readme.md` line 5 still matches the `sh setup.sh` command, the repository-root working directory and the `.githooks/` target | The line is the only documented link from the governance record to `F-001` |
 | Tolerated variance | Marker counts, identifier counts and byte counts vary and are recorded, not asserted | 1/4/5/9 measured here; 1/3/4/9 and 1/3/4/7 recorded elsewhere in this specification |
 | Retry policy | No retry for invariant failures; retry only after a provisioning fault is corrected | The failure modes in 6.6.5.5 are environmental and deterministic |
 
@@ -5300,7 +5246,7 @@ Six gates cover everything that can be checked automatically. Only the first is 
 | Gate | Condition | Blocks |
 |---|---|---|
 | `QG-01` Syntax | `sh -n` and `bash -n` pass on all six scripts | Any edit to a hook or to `setup.sh` — 6 of 6 pass today |
-| `QG-02` Provisioning | Both keys read back and all five hooks are executable | Any evidence run; a failure here makes every later result meaningless |
+| `QG-02` Provisioning | Both keys read back and all five hooks are executable, which the index mode already guarantees | Any evidence run; a failure here makes every later result meaningless |
 | `QG-03` Coverage | 5 of 5 distinct artifacts after a full branch/commit/merge cycle | Release of an evidence package |
 | `QG-04` Masking | `grep -c '='` equals 0 in every artifact, and line count equals identifier count | Sharing artifacts with a security reviewer |
 | `QG-05` Hygiene | No `AINF3190-*.txt` staged or committed; no `/AINF3190-*.txt` present | Any commit in a provisioned clone |
@@ -5310,18 +5256,18 @@ Six gates cover everything that can be checked automatically. Only the first is 
 
 #### 6.6.6.5 Documentation Requirements
 
-The repository carries no documentation of its verification: no `docs/` directory, no `CONTRIBUTING`, no changelog, no version number and no test plan. `readme.md` is four lines and states purpose and restriction only. The requirements below are what a verification record must contain to be usable by the next reviewer.
+The repository carries no documentation of its verification: no `docs/` directory — the only documentation is the two prose records under `blitzy/documentation/` — no `CONTRIBUTING`, no changelog, no version number and no test plan. `readme.md` is five lines, 218 bytes, and states purpose, restriction and the one-time activation step. The requirements below are what a verification record must contain to be usable by the next reviewer.
 
 | Record | Required content | Status in repository |
 |---|---|---|
 | Scope statement | Purpose and use restriction of the fixture | Present — `readme.md` lines 3–4 |
+| Activation instruction | The provisioning command, its required working directory and its target directory, kept consistent with `setup.sh` lines 2–4 | Present — `readme.md` line 5; asserted by `TV-25`, executed and validated by nothing |
 | Environment record | Shell, Git build, coreutils version, umask, locale, privilege level | Absent — must be recorded per run |
 | Evidence package | The five artifacts plus captured standard error, in dispatch order | Absent — produced per run, then overwritten |
 | Result record | Case identifiers, pass/fail, observed counts and byte sizes | Absent — no reporter exists (6.6.5.4) |
 | Known limitations | fsmonitor protocol gap, out-of-tree write path, no cleanup, multi-line value leak, fail-open captures | Absent — recorded in this specification instead |
 
 Three of those limitations are the ones a reviewer must know before trusting any result: a `post-*` capture can fail while the Git command succeeds, an artifact name can lose its hook identity when `basename` is unavailable, and an environment value containing a newline leaves a fragment of the value in the artifact. Documenting them beside the evidence is the difference between a measurement and a guess.
-
 
 ### 6.6.7 Required Diagrams: Execution Flow, Environment Architecture and Data Flow
 
@@ -5495,7 +5441,6 @@ flowchart LR
 
 The escape path is the branch to instrument deliberately, since it is the one failure that produces no symptom in the Git command: when either substitution fails, the hook still exits 0, so only the absence of an expected filename plus the presence of `/AINF3190-.txt` distinguishes a shipped measurement from a lost one.
 
-
 ### 6.6.8 Security Testing Requirements
 
 The fixture's security surface is narrow and entirely its own output: it reads the environment and writes identifier names to a file. There is no authentication, no authorization, no session, no input parser, no network call and no credential handling — the hooks invoke only `env`, `cut`, `sort`, `basename` and `git rev-parse`, and the observed `.git/config` has `credential.helper` empty and `credential.interactive=false`, so nothing can prompt for a secret. Security testing therefore concentrates on one question: can the evidence leak more than an identifier name, and can it escape the repository?
@@ -5523,26 +5468,26 @@ The fixture's security surface is narrow and entirely its own output: it reads t
 
 Two boundaries limit these requirements. The fixture cannot protect anything the *job* leaks independently: the identifier names it records describe the environment that ran Git, and if that environment is itself sensitive the artifact inherits that sensitivity. And nothing here covers the CI system, image or Git host that runs the fixture — their credential handling, log retention and artifact storage are outside the seven tracked files.
 
-
 ### 6.6.9 Test Requirements Matrix and Strategy Matrices
 
-The twenty-four verification cases below are the complete testable set for this repository; the identifiers `TV-01` through `TV-24` are the ones referenced in 6.6.2.5, 6.6.5.4 and 6.6.6.4. All twenty-four are scriptable with the tools in 6.6.2.1, and none is currently implemented anywhere.
+The twenty-five verification cases below are the complete testable set for this repository; the identifiers `TV-01` through `TV-25` are the ones referenced in 6.6.2.5, 6.6.5.4 and 6.6.6.4. All twenty-five are scriptable with the tools in 6.6.2.1, and none is currently implemented anywhere.
 
 #### 6.6.9.1 Unit Test Requirements
 
-Nine cases cover the six scripts without Git in the loop wherever possible.
+Ten cases cover the six scripts and the readme without Git in the loop wherever possible.
 
 | ID | Verification target | Method | Pass criterion |
 |---|---|---|---|
 | `TV-01` | Syntax under the POSIX interpreter | `sh -n` on `setup.sh` and the five hooks | Six of six exit 0 |
 | `TV-02` | Syntax portability | `bash -n` on the same six | Six of six exit 0 |
-| `TV-03` | `U-01` executable bit | Run `sh setup.sh` from the top level, then `ls -l .githooks` | Five hooks at mode 0755 |
+| `TV-03` | `U-01` executable bit | `git ls-files -s .githooks` at clone time, then run `sh setup.sh` from the top level and re-check with `stat -c %a` | Index mode 100755 for all five files, work-tree mode 755 unchanged by the run, and `git status --porcelain` empty |
 | `TV-04` | `U-02`, `U-03` configuration | `git config --local --get` on both keys | `.githooks`, and an absolute path ending `/.githooks/fsmon` |
 | `TV-05` | `U-05` masking | `grep -c '='` and `wc -l` on each artifact | Zero `=` characters and line count equals identifier count |
 | `TV-06` | `U-05` ordering | `sort -c` under the inherited locale | Exit 0 for every artifact |
 | `TV-07` | `U-06` attribution | Copy a hook to a new name, invoke it directly | Artifact named after the copy, not after the hook role |
 | `TV-08` | `U-04` descriptor discipline | Invoke `fsmon` with stdout and stderr captured separately | 0 bytes on stdout; marker on stderr |
 | `TV-09` | `U-04` marker format | Pattern match each dispatch line | Matches `AINF3190 HOOK <name> ran` with a non-empty name |
+| `TV-25` | `U-10` documentation contract | Text match on `readme.md` line 5 | The line names `sh setup.sh`, the repository root as working directory and `.githooks/` as target, and stays consistent with `setup.sh` lines 2–4 |
 
 #### 6.6.9.2 Integration Test Requirements
 
@@ -5565,17 +5510,17 @@ Seven cases run real Git commands and assert what a reviewer would look at. Each
 
 | ID | Scenario | Method | Pass criterion |
 |---|---|---|---|
-| `TV-18` | `ES-01` unprovisioned clone | `git status` in a fresh clone | Zero markers, zero artifacts, no `hint:` line |
+| `TV-18` | `ES-01` unprovisioned clone | `git status` in a fresh clone | Zero markers, zero artifacts, no `hint:` line, hooks executable at rest |
 | `TV-19` | `ES-07` full-cycle coverage | Branch checkout, two commits, `--no-ff` merge | Five distinct artifacts, 5 of 5 |
 | `TV-20` | `ES-09` fail-open capture | Directory in place of `AINF3190-post-commit.txt`, then commit | Commit exits 0, `cannot create` on stderr, no artifact |
 | `TV-21` | `ES-09` fail-closed capture | Directory in place of `AINF3190-reference-transaction.txt`, then commit | `fatal: ref updates aborted by hook` and exit 128 |
-| `TV-22` | `ES-08` execute bit lost | `chmod -x` one hook, then commit | `hint:` line, commit exits 0, that artifact absent |
-| `TV-23` | `ES-02` positional provisioning | `sh ../setup.sh` from a sub-directory, then `git status` | `chmod: cannot access`, broken `core.fsmonitor`, `fatal: cannot exec` |
+| `TV-22` | `ES-08` execute bit lost | Clear the execute bit on one hook, then commit | `hint:` line, commit exits 0, that artifact absent until `setup.sh` line 2 restores the mode |
+| `TV-23` | `ES-02` positional provisioning | `sh ../setup.sh` from a sub-directory, then `git status` | `chmod: cannot access`, broken `core.fsmonitor`, `fatal: cannot exec`, hooks otherwise still executable |
 | `TV-24` | `SEC-05`, `SEC-06` PATH degradation | `PATH` without `basename` and `git`, invoke one hook | Empty-name marker and `/AINF3190-.txt`; artifact absent from the tree |
 
 #### 6.6.9.4 Feature Traceability and Automation Maturity
 
-Every feature in section 2 has at least one case except `F-006`, whose restriction is declared in prose and enforced by nothing.
+Every feature in section 2 has at least one case; `F-006`'s restriction is declared in prose and enforced by nothing, and its activation instruction is covered only by a text assertion.
 
 | Feature | Verification cases | Automation status |
 |---|---|---|
@@ -5584,7 +5529,7 @@ Every feature in section 2 has at least one case except `F-006`, whose restricti
 | `F-003` Environment Identifier Capture | `TV-05`, `TV-06`, `TV-14`, `TV-16` | Scriptable, not implemented |
 | `F-004` Hook-Attributed Evidence Placement | `TV-07`, `TV-15`, `TV-19`, `TV-24` | Scriptable, not implemented |
 | `F-005` Non-Intrusive Git Operation | `TV-20`, `TV-21`, `TV-22` | Scriptable, not implemented |
-| `F-006` Fixture Intent and Use Restriction | None — static inspection of `readme.md` | Not verifiable at run time |
+| `F-006` Fixture Intent and Use Restriction | `TV-25` — static text assertion on `readme.md` line 5 | Scriptable for the activation instruction; the use restriction stays unverifiable at run time |
 
 | Discipline | Current state | Nearest substitute |
 |---|---|---|
@@ -5596,7 +5541,6 @@ Every feature in section 2 has at least one case except `F-006`, whose restricti
 | Reporting | Absent | Captured stderr plus an artifact inventory |
 | Test data fixtures | Absent | Generated per case under `env -i` with single-line values |
 | Security scanning | Absent | The `SEC-*` invariant greps in 6.6.8 |
-
 
 ### 6.6.10 Test Environment Specifications and Resource Requirements
 
@@ -5628,34 +5572,34 @@ Three environment specifications decide whether a result is comparable at all, a
 
 One specification is absolute regardless of host choices: the probe clone must live at a path that does not change for the life of the case. `setup.sh` stores `$(pwd)`-derived absolute paths in `core.fsmonitor`, so a workspace that the CI system relocates between stages loses all five dispatch points to `fatal: cannot exec` even though the clone itself is intact.
 
-
 ### 6.6.11 References
 
 **Repository files and folders**
 
-- `setup.sh` — the four-line provisioning bootstrap whose statements are units `U-01` to `U-03`; establishes the `chmod +x .githooks/*` execute-bit gate, the `core.hooksPath` write, the `$(pwd)`-derived `core.fsmonitor` write, and the absence of any error handling that would let its exit status prove success.
-- `readme.md` — the purpose and use restriction ("QA test repo for AINF-3190 … Do not use for anything else"), which bounds the testing scope to a QA fixture and explains why any harness belongs outside the repository; also the only occurrence of test vocabulary in the whole checkout.
-- `.githooks/` — the only directory of executable content; holds the five probes that every end-to-end case exercises.
+- `setup.sh` — the four-line provisioning bootstrap whose statements are units `U-01` to `U-03`; establishes the `chmod +x .githooks/*` execute-bit confirmation, the `core.hooksPath` write, the `$(pwd)`-derived `core.fsmonitor` write, and the absence of any error handling that would let its exit status prove success.
+- `readme.md` — five lines, 218 bytes: the purpose and use restriction ("QA test repo for AINF-3190 … Do not use for anything else"), which bounds the testing scope to a QA fixture and explains why any harness belongs outside the repository, plus the activation instruction on line 5 that `TV-25` asserts; it is also the only occurrence of test vocabulary in the whole checkout.
+- `.githooks/` — the only directory of executable content; holds the five probes, committed at index mode 100755, that every end-to-end case exercises.
 - `.githooks/fsmon` — the entry point Git executes on nearly every command; establishes the empty-token protocol gap and the `warning: Empty last update token.` that a harness must treat as expected output, and its zero-byte stdout is the basis of `TV-08`.
 - `.githooks/post-checkout`, `.githooks/post-commit`, `.githooks/post-merge` — the fail-open entry points; a blocked capture here leaves exit status 0, which is the reason assertions read artifacts rather than exit codes.
 - `.githooks/reference-transaction` — the only fail-closed entry point; a blocked capture produces `fatal: ref updates aborted by hook` and exit 128, the single blocking fault case in the suite.
-- `.git/config` — clone-local state read by every gate: `core.hooksPath` and `core.fsmonitor` readback, `core.filemode = true` behind the ` M .githooks/*` noise, and the empty `credential.helper` with `credential.interactive=false` behind the statement that no hook can prompt for a secret.
+- `.git/config` — clone-local state read by every gate: `core.hooksPath` and `core.fsmonitor` readback, `core.filemode = true` (which now produces no status noise at all, since the hook modes are committed), and the empty `credential.helper` with `credential.interactive=false` behind the statement that no hook can prompt for a secret.
 - `.git/hooks/` — contains only inactive `*.sample` files, confirming that no hook fires by the conventional mechanism and that dispatch depends entirely on provisioning.
+- `blitzy/documentation/Technical Specifications.md`, `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` — the two tracked prose records that complete the nine-path census; they contain no harness and are read by no test.
 
 **Measurements taken for this section**
 
-- Throwaway probe clone (`/tmp/tprobe`) of this repository, provisioned with `sh setup.sh` from the top level and driven with a sanitized environment (`env -i PATH=/usr/bin:/bin HOME=… PROBE_ALPHA=one PROBE_BETA=two`), so no host environment reached any artifact: exit 0, five hooks 0755, `core.hooksPath=.githooks`, `core.fsmonitor=<clone>/.githooks/fsmon`.
+- Throwaway probe clone (`/tmp/tprobe`) of this repository, provisioned with `sh setup.sh` from the top level and driven with a sanitized environment (`env -i PATH=/usr/bin:/bin HOME=… PROBE_ALPHA=one PROBE_BETA=two`), so no host environment reached any artifact: exit 0, five hooks still 0755, `core.hooksPath=.githooks`, `core.fsmonitor=<clone>/.githooks/fsmon`, and an unmodified tracked tree.
 - Dispatch counts from that probe: `git status` 1 marker, `git checkout -b` 4, `git commit` 5, `git merge --no-ff` 9 — recorded alongside 6.5.2.1's 1/3/4/9 and 5.4.6's 1/3/4/7 because the count varies with index state.
 - Coverage and invariants: 5 of 5 distinct artifacts after a branch/commit/merge cycle, 50 lines and 674 bytes in total; `grep -c '='` 0 and `sort -c` succeeding in every artifact.
-- Fault injection: non-executable hook (`hint:` line, exit 0); directory at the artifact path (`cannot create … Is a directory`, exit 0 for `post-commit`, exit 128 with `fatal: ref updates aborted by hook` for `reference-transaction`); `sh ../setup.sh` from a sub-directory (exit 0, `chmod: cannot access`, broken `core.fsmonitor`, `fatal: cannot exec` on every command); `setup.sh` outside a Git repository (exit 128); bare repository (`--show-toplevel` empty, exit 128, target collapsing to `/AINF3190-fsmon.txt`); `PATH` without `basename` (marker `AINF3190 HOOK  ran`, artifact written as `/AINF3190-.txt` at the filesystem root, hook exit 0). All root-level files created during these probes were deleted afterwards.
+- Fault injection: a hook whose execute bit had been cleared (`hint:` line, exit 0); directory at the artifact path (`cannot create … Is a directory`, exit 0 for `post-commit`, exit 128 with `fatal: ref updates aborted by hook` for `reference-transaction`); `sh ../setup.sh` from a sub-directory (exit 0, `chmod: cannot access`, broken `core.fsmonitor`, `fatal: cannot exec` on every command while the other four hooks kept working); `setup.sh` outside a Git repository (exit 128); bare repository (`--show-toplevel` empty, exit 128, target collapsing to `/AINF3190-fsmon.txt`); `PATH` without `basename` (marker `AINF3190 HOOK  ran`, artifact written as `/AINF3190-.txt` at the filesystem root, hook exit 0). All root-level files created during these probes were deleted afterwards.
 - Data-format limits: a single-line value containing `=` is masked correctly; a multi-line value (`PROBE_MULTI=$'alpha\nbeta'`) left the line `beta` in the artifact while `grep -c '='` still returned 0; artifact mode 0644 under `umask 022` and 0600 under `umask 077`.
 - Toolchain and timing: `sh -n` and `bash -n` pass on all six scripts; 200 capture-pipeline runs took 367 ms (about 1.8 ms each); one `git status` round trip took 9 ms; a complete end-to-end case (clone, provision, three commits, merge, assertions, teardown) took 257 ms in a 584 KB clone; only `C`, `C.utf8` and `POSIX` locales are installed.
-- Exhaustive text sweep of all seven tracked files for `test`, `spec`, `assert`, `expect`, `bats`, `shunit`, `shellcheck`, `pytest`, `junit`, `ci`, `pipeline`, `workflow`, `coverage`, `lint`, `makefile` — two hits, both the phrase "test repo" in `readme.md`; a sweep for `if`, `then`, `else`, `while`, `for`, `case`, `&&`, `||`, `test`, `exit`, `$?` across the six scripts — no hits, confirming that statement and branch coverage are the same measurement.
-- `find` over the work tree and presence checks for `.gitignore`, `.github/`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile`, `Makefile`, `Dockerfile`, `package.json`, `tests/` — none present; `git ls-files` reports seven tracked paths.
+- Exhaustive text sweep of the seven fixture paths for `test`, `spec`, `assert`, `expect`, `bats`, `shunit`, `shellcheck`, `pytest`, `junit`, `ci`, `pipeline`, `workflow`, `coverage`, `lint`, `makefile` — two hits, both the phrase "test repo" in `readme.md`; a sweep for `if`, `then`, `else`, `while`, `for`, `case`, `&&`, `||`, `test`, `exit`, `$?` across the six scripts — no hits, confirming that statement and branch coverage are the same measurement.
+- `find` over the work tree and presence checks for `.gitignore`, `.github/`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile`, `Makefile`, `Dockerfile`, `package.json`, `tests/` — none present; `git ls-files` reports nine tracked paths.
 
 **Technical specification sections referenced**
 
-- 2.13 Requirement Priority, Complexity and Verification Conventions — the four verification classes reused verbatim in 6.6.1 and the per-requirement verification methods expressed as `TV-01`–`TV-24`.
+- 2.13 Requirement Priority, Complexity and Verification Conventions — the four verification classes reused verbatim in 6.6.1 and the per-requirement verification methods expressed as `TV-01`–`TV-25`.
 - 1.3 Scope — the exclusion of automated verification, the documented absence of a test runner, and the statement that a verifier would live outside this repository.
 - 3.7 Development & Deployment — verified host versions (dash 0.5.12, Git 2.43.0, coreutils 9.4), the build-free provisioning sequence, and the failure-mode table that 6.6.5.5 extends.
 - 5.4 Cross-Cutting Concerns — error-handling and performance observations, including the 1/3/4/7 marker counts reconciled in 6.6.4.1.
@@ -5664,22 +5608,21 @@ One specification is absolute regardless of host choices: the probe clone must l
 
 No external web source was consulted; every statement rests on the repository files listed above and on observations made directly against this checkout and throwaway clones of it.
 
-
 # 7. User Interface Design
 
 ## 7.1 No User Interface Required
 
 **No user interface required.**
 
-The repository defines no graphical, web, mobile or interactive terminal user interface. Its seven tracked files are a four-line POSIX shell bootstrap (`setup.sh`), five byte-identical hook scripts in `.githooks/`, and a four-line `readme.md`. No file in the work tree — or in the nine-commit history across every ref — is a markup document, stylesheet, client script, view template, icon or static asset, and no process in the repository listens on a socket or answers a request. The extension census of the entire tree is five extensionless files, one `.md` file and one `.sh` file; a case-insensitive search of every tracked file for `html`, `css`, `javascript`, `jsx`, `tsx`, `vue`, `svelte`, `react`, `tailwind`, `electron`, `component`, `screen`, `view`, `browser`, `dom`, `frontend`, `dashboard`, `form`, `render`, `stylesheet`, `localhost`, `listen`, `port` and `http` returns no match. `.git/hooks` holds only Git's fourteen inactive `*.sample` templates, which are not project assets.
+The repository defines no graphical, web, mobile or interactive terminal user interface. It tracks nine paths: the seven fixture paths — a four-line POSIX shell bootstrap (`setup.sh`), five byte-identical hook scripts in `.githooks/`, and a five-line `readme.md` — plus two Markdown prose records under `blitzy/documentation/`. No file in the work tree, or in the 14-commit history across every ref, is a stylesheet, client script, view template, icon, image or static asset, and no code renders any of the three Markdown documents; no process in the repository listens on a socket or answers a request. The extension census of the entire tree is five extensionless files, three `.md` files and one `.sh` file, so the only markup in the checkout is prose that nothing parses. A case-insensitive search of the seven fixture paths for `html`, `css`, `javascript`, `jsx`, `tsx`, `vue`, `svelte`, `react`, `tailwind`, `electron`, `component`, `screen`, `view`, `browser`, `dom`, `frontend`, `dashboard`, `form`, `render`, `stylesheet`, `localhost`, `listen`, `port` and `http` returns no match; the two documentation records are outside that sweep because they discuss such concepts in prose while containing no interface asset. `.git/hooks` holds only Git's fourteen inactive `*.sample` templates, which are not project assets.
 
 ### 7.1.1 Prompt Dimensions and Their Verdict
 
 | Interface dimension | Verdict | Evidence |
 |---|---|---|
-| Core UI technologies | None | No front-end framework, stylesheet language, templating engine, client runtime or build toolchain exists; the stack is `/bin/sh`, Git and GNU coreutils only (3.1), and the only non-script file is `readme.md` |
+| Core UI technologies | None | No front-end framework, stylesheet language, templating engine, client runtime or build toolchain exists; the stack is `/bin/sh`, Git and GNU coreutils only (3.1), and the only non-script files are the three Markdown documents, none of which is rendered |
 | UI use cases | None | Every capability is exercised from a shell: provisioning via `sh setup.sh`, and observation via Git commands. The four workflows in 1.3.1 — provision a clone, collect evidence, repeat or compare, re-provision — are all terminal operations |
-| UI / backend interaction boundaries | None — there is no backend | 1.2.1 records exactly four integration surfaces: repository-local Git configuration, Git hook dispatch, the read-only process environment, and `AINF3190-*.txt` files in the working copy. No tracked file performs a network request, opens a socket or contacts a service (3.5, 6.3) |
+| UI / backend interaction boundaries | None — there is no backend | 1.2.1 records exactly four integration surfaces: repository-local Git configuration, Git hook dispatch, the read-only process environment, and `AINF3190-*.txt` files in the working copy. No fixture path performs a network request, opens a socket or contacts a service (3.5, 6.3) |
 | UI schemas | None — no view model, form contract or client payload | The nearest thing to a data contract is the artefact format itself: sorted environment-variable names, one per LF-terminated line, no header, no values, no markup (2.4, 6.2) |
 | Screens required | Zero | The repository contains no page, panel, dialog or console screen definition; a user's "view" is whatever text their shell and editor already render |
 | User interactions | Typing shell commands and reading plain text | The only feedback authored by this repository is one marker line per dispatch on standard error, plus the artefacts a person opens with `cat`, an editor or `diff` |
@@ -5719,15 +5662,16 @@ flowchart LR
     Editor --> Human
 ```
 
-Because no interface layer exists, this section carries no screen inventory, wireframe, component hierarchy, navigation map, state model for views or design-token set. The absence is by design rather than an omission: `readme.md` bounds the repository to QA evidence for ticket AINF-3190 with the instruction "Do not use for anything else" (2.7), and 1.3.2 excludes dashboards, hosted functionality and any consumer without a clone. Should a visual surface ever be required, it would sit outside this repository, consuming the `AINF3190-*.txt` files at the work-tree top level as the reference consumer described in 2.5.3 does.
+Because no interface layer exists, this section carries no screen inventory, wireframe, component hierarchy, navigation map, state model for views or design-token set. The absence is by design rather than an omission: `readme.md` bounds the repository to QA evidence for ticket AINF-3190 with the instruction "Do not use for anything else" and documents only the shell command that activates it (2.7), and 1.3.2 excludes dashboards, hosted functionality and any consumer without a clone. Should a visual surface ever be required, it would sit outside this repository, consuming the `AINF3190-*.txt` files at the work-tree top level as the reference consumer described in 2.5.3 does.
 
 ## 7.2 References
 
-- `readme.md` — four-line intent record: repository is the AINF-3190 QA fixture for "git hooks leaking the job environment" with the restriction "Do not use for anything else"; the only non-script file in the checkout, establishing that no interface artefact exists.
+- `readme.md` — five-line, 218-byte intent record: the repository is the AINF-3190 QA fixture for "git hooks leaking the job environment" with the restriction "Do not use for anything else" and the one-time activation command on line 5; one of the three Markdown files in the checkout and, like the other two, rendered by nothing.
 - `setup.sh` — four-line `/bin/sh` bootstrap (`chmod +x .githooks/*`, `git config core.hooksPath .githooks`, `git config core.fsmonitor "$(pwd)/.githooks/fsmon"`); confirms provisioning is a shell command rather than an application entry point.
-- `.githooks/` — contains `fsmon`, `post-checkout`, `post-commit`, `post-merge`, `reference-transaction`, all byte-identical (blob `acac0be9be8551cc7e27f1eb58a83d990ec57a5f`, 148 B, mode 0644); each body's `echo "AINF3190 HOOK $(basename "$0") ran" >&2` is the sole authored human-readable output, and the `env | cut -d= -f1 | sort > "$(git rev-parse --show-toplevel)/AINF3190-$(basename "$0").txt"` pipeline defines the plain-text artefact format.
+- `.githooks/` — contains `fsmon`, `post-checkout`, `post-commit`, `post-merge`, `reference-transaction`, all byte-identical (blob `acac0be9be8551cc7e27f1eb58a83d990ec57a5f`, 148 B, index mode 100755); each body's `echo "AINF3190 HOOK $(basename "$0") ran" >&2` is the sole authored human-readable output, and the `env | cut -d= -f1 | sort > "$(git rev-parse --show-toplevel)/AINF3190-$(basename "$0").txt"` pipeline defines the plain-text artefact format.
+- `blitzy/documentation/Technical Specifications.md`, `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` — the two tracked Markdown records that complete the nine-path census; prose only, with no style, script or template alongside them, which is why their presence changes the file census without adding an interface surface.
 - `.git/hooks/` — holds only Git's fourteen inactive `*.sample` templates; establishes that the only other executable text in the clone is stock Git tooling, not project UI.
-- `git ls-files -s`, `git log --all --name-only`, and a case-insensitive content grep over every tracked file — establish the complete seven-file inventory, the absence of any UI file in the nine-commit history, and the absence of any `html`/`css`/`js`/`component`/`screen`/`view`/`http` term in the codebase.
+- `git ls-files -s`, `git log --all --name-only`, and a case-insensitive content grep over the seven fixture paths — establish the complete nine-path inventory (five extensionless scripts, one `.sh`, three `.md`), the absence of any UI asset in the 14-commit history, and the absence of any `html`/`css`/`js`/`component`/`screen`/`view`/`http` term in the executable code.
 - Verification in a throwaway clone (`sh setup.sh`, then `git commit --allow-empty`) — produced the exact standard-error transcript quoted in 7.1.2, the three plain-text artefacts at the work-tree top level, and zero `=` characters and zero markup in them.
 - Cross-referenced sections of this specification: 1.2.1 (integration surfaces), 1.3.1 (terminal-only workflows), 1.3.2 (dashboards and hosted functionality excluded), 2.4 (identifier capture), 2.5 and 2.5.3 (artefact placement and its out-of-repository consumer), 2.7 (fixture intent restriction), 3.1 (default front-end stack not adopted; no front end, no build toolchain, no stylesheet), 3.5 (no third-party services), 6.2 (artefact data format), 6.3 (no API or message layer).
 
@@ -5737,18 +5681,18 @@ Because no interface layer exists, this section carries no screen inventory, wir
 
 **Detailed Infrastructure Architecture is not applicable for this system.**
 
-The repository is a seven-file QA fixture — `setup.sh` (118 bytes), `readme.md` (121 bytes) and five byte-identical 148-byte POSIX shell scripts under `.githooks/` (single blob `acac0be`, 979 bytes of content in total) — with no service, no daemon, no deployable artifact, no dependency manifest and no runtime environment of its own. Nothing in it is provisioned, hosted, scheduled or scaled. Its only execution model is that Git forks a short-lived `/bin/sh` child inside whatever working-copy clone already exists, and that child exits after writing one file; `readme.md` fixes that scope in four lines: "QA test repo for AINF-3190 (git hooks leaking the job environment). Do not use for anything else."
+The repository is a nine-path QA fixture: seven fixture paths — `setup.sh` (118 bytes), `readme.md` (218 bytes) and five byte-identical 148-byte POSIX shell scripts under `.githooks/` (single blob `acac0be`, 858 bytes of shell across six scripts) — plus two Markdown prose records under `blitzy/documentation/`. Tracked content totals 1,076 bytes over 24 lines for the fixture paths. It has no service, no daemon, no deployable artifact, no dependency manifest and no runtime environment of its own. Nothing in it is provisioned, hosted, scheduled or scaled. Its only execution model is that Git forks a short-lived `/bin/sh` child inside whatever working-copy clone already exists, and that child exits after writing one file; `readme.md` fixes that scope in five lines: "QA test repo for AINF-3190 (git hooks leaking the job environment). Do not use for anything else. Run sh setup.sh from the repository root once after cloning to activate the hooks in .githooks/."
 
-The non-applicability is established by absence, verified rather than assumed. A case-insensitive sweep of all seven tracked files with `git grep` for `docker`, `kubernetes`, `k8s`, `helm`, `terraform`, `ansible`, `cloudformation`, `pulumi`, `vagrant`, `aws`, `gcp`, `azure`, `s3`, `ec2`, `lambda`, `serverless`, `vercel`, `netlify`, `heroku`, `nginx`, `apache`, `load balancer`, `ci/cd`, `continuous integration`, `github-actions`, `gitlab`, `jenkins`, `circleci`, `travis`, `buildx`, `registry`, `image`, `deploy`, `release`, `artifact`, `metric`, `cost`, `billing`, `budget`, `license`, `sla`, `uptime`, `backup`, `restore`, `disaster`, `replica` and `failover` returns zero hits. A presence check for `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `.github/`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile`, `.gitignore`, `.gitattributes`, `Makefile`, `package.json`, `pyproject.toml`, `setup.cfg`, `tox.ini`, `.editorconfig`, `LICENSE`, `CHANGELOG.md` and `docs/` finds none of them; `git ls-files` reports exactly seven paths, all mode `100644`, across nine commits and no tags.
+The non-applicability is established by absence, verified rather than assumed. A case-insensitive sweep of the seven fixture paths with `git grep` for `docker`, `kubernetes`, `k8s`, `helm`, `terraform`, `ansible`, `cloudformation`, `pulumi`, `vagrant`, `aws`, `gcp`, `azure`, `s3`, `ec2`, `lambda`, `serverless`, `vercel`, `netlify`, `heroku`, `nginx`, `apache`, `load balancer`, `ci/cd`, `continuous integration`, `github-actions`, `gitlab`, `jenkins`, `circleci`, `travis`, `buildx`, `registry`, `image`, `deploy`, `release`, `artifact`, `metric`, `cost`, `billing`, `budget`, `license`, `sla`, `uptime`, `backup`, `restore`, `disaster`, `replica` and `failover` returns zero hits; the two documentation records are outside the sweep because they discuss such concepts in prose without defining any tier. A presence check for `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `.github/`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile`, `.gitignore`, `.gitattributes`, `Makefile`, `package.json`, `pyproject.toml`, `setup.cfg`, `tox.ini`, `.editorconfig`, `LICENSE`, `CHANGELOG.md` and `docs/` finds none of them — the only documentation directory is `blitzy/documentation/`, holding two prose records. `git ls-files` reports exactly nine paths: the five hooks at mode `100755` and `setup.sh`, `readme.md` and the two records at `100644`, across 14 commits and no tags.
 
 **What the section documents instead.** The infrastructure that exists is the minimum any consumer must supply and the one provisioning step that must run. Both are reduced to the four statements of `setup.sh`, and both are documented here in full.
 
 | Infra-structural concern | Determination | Evidence |
 |---|---|---|
 | Deployment environment owned by the system | None — the consuming host supplies shell, Git and filesystem | `setup.sh` invokes only `chmod`, `pwd` and `git config`; hooks invoke only `env`, `cut`, `sort`, `basename`, `git` |
-| Build step | One imperative provisioning script, no compilation, packaging or bundling | Nothing in the tree is derived from another file; `setup.sh` mutates modes and two config keys in place |
+| Build step | One imperative provisioning script, no compilation, packaging or bundling | Nothing in the tree is derived from another file; `setup.sh` confirms the committed modes and writes two config keys in place |
 | Distribution channel | `git clone` of the repository; no package, image, binary or release artifact | No manifest, no registry reference, no tag; origin observed as `https://github.com/lakshya-blitzy/AINF-3190.git` |
-| Runtime configuration surface | Two repository-local Git keys plus five file modes | `setup.sh` lines 2–4 |
+| Runtime configuration surface | Two repository-local Git keys; the five hook modes are committed rather than set at run time | `setup.sh` lines 2–4; index modes `100755` |
 | Runtime output artifacts | Five `AINF3190-<hook>.txt` files at the work-tree top level | Hook body line 3; 286–375 bytes each, 1,761 bytes measured for the full set |
 
 **Figure 8.1-1 — Infrastructure architecture as built: one clone on a consuming host, four absent tiers.**
@@ -5763,7 +5707,7 @@ flowchart TB
         end
         subgraph Runtime["Only runtime footprint - one work-tree clone"]
             Provision["setup.sh - 3 statements<br/>6 ms, idempotent"]
-            HookDir[".githooks/ - 5 scripts of 148 bytes"]
+            HookDir[".githooks/ - 5 scripts of 148 bytes, mode 100755"]
             GitConfig[".git/config - 2 keys written once"]
             Artefacts["AINF3190-*.txt - at most 5 files<br/>286-375 bytes each"]
         end
@@ -5783,7 +5727,7 @@ flowchart TB
 
     Origin -->|"git clone, fetch, push"| Provision
     Operator -->|"runs once per clone, from the top level"| Provision
-    Provision -->|"chmod +x - mode 0644 to 0755"| HookDir
+    Provision -->|"chmod +x - modes already 0755, tree stays clean"| HookDir
     Provision -->|"writes both keys"| GitConfig
     GitConfig -->|"directs hook lookup and fsmonitor exec"| GitBin
     GitBin -->|"forks one hook child per dispatch"| HookDir
@@ -5799,7 +5743,6 @@ flowchart TB
 
 **Boundary of the claim.** This determination covers the repository's own files and the two configuration keys they set. It says nothing about the infrastructure of whatever host, Git server or CI system a consumer runs: those layers own the machine image, the credential used for `git clone`, the log sink that captures hook diagnostics and the retention of copied artifacts. Every requirement in this section that the repository cannot satisfy is therefore stated as an obligation the adopting environment inherits, not as a repository feature.
 
-
 ## 8.2 Deployment Environment
 
 ### 8.2.1 Target Environment Assessment
@@ -5809,7 +5752,7 @@ flowchart TB
 | Assessment dimension | Finding | Evidence |
 |---|---|---|
 | Environment type | Host-agnostic POSIX; no cloud, on-premises or hybrid infrastructure is defined, selected or assumed | No provider names, SDKs, endpoints or credentials in any tracked file; keyword sweep in 8.1 returns zero hits |
-| Deployment unit | One Git working-copy clone, provisioned in place — nothing is installed outside it | `setup.sh` writes only file modes in `.githooks/` and two keys in `.git/config` |
+| Deployment unit | One Git working-copy clone, provisioned in place — nothing is installed outside it | `setup.sh` confirms the committed modes in `.githooks/` and writes two keys in `.git/config` |
 | Ambient state created | Up to five `AINF3190-*.txt` files at the work-tree top level | Hook body line 3; 1,761 bytes measured for the full set |
 | Host platform | POSIX-like host with `chmod` semantics and a `/bin/sh` shebang; native Windows shells are out of scope | 1.3.2; observed host is Linux with `/bin/sh` pointing at `dash` |
 | Privilege required | Write permission on the work-tree top level and on `.git/config`; no elevated privilege, no service account | Provisioning probe: `core.hooksPath` and `core.fsmonitor` written as an ordinary user |
@@ -5823,7 +5766,7 @@ flowchart TB
 | Compute | One `/bin/sh` fork/exec per Git dispatch; provisioning is three statements | `sh setup.sh`: 0.006 s wall, 0.002 s user + 0.005 s system; one hook child: 0.004 s user + 0.004 s system |
 | Memory | A single short-lived shell process per dispatch; no resident component | Peak RSS 7,316 kB for `setup.sh` and 5,848 kB for one hook child (`wait4` `ru_maxrss`) |
 | Storage | One working copy; evidence capped structurally at five files | `.git` 284 kB, work tree excluding `.git` 60 kB; artefacts 286–375 bytes each, 1,761 bytes total, rewritten in place |
-| Network | Zero bytes attributable to the fixture; only Git's own transport to the origin | No network utility appears in any of the seven files; `C-01` forbids network access at run time |
+| Network | Zero bytes attributable to the fixture; only Git's own transport to the origin | No network utility appears in any of the seven fixture paths; `C-01` forbids network access at run time |
 
 **Sizing guidelines.** Because nothing aggregates, sizing is per clone and linear in the number of clones a host provisions.
 
@@ -5843,83 +5786,81 @@ flowchart TB
 
 ### 8.2.2 Environment Management
 
-**Infrastructure as Code.** There is no declarative IaC layer — no Terraform, CloudFormation, Pulumi, Ansible or Kubernetes manifest — and there is no state file, plan/apply cycle, module structure or drift detection. The entirety of the automation is `setup.sh`: four lines of `/bin/sh` that change five file modes and write two configuration keys.
+**Infrastructure as Code.** There is no declarative IaC layer — no Terraform, CloudFormation, Pulumi, Ansible or Kubernetes manifest — and there is no state file, plan/apply cycle, module structure or drift detection. The entirety of the automation is `setup.sh`: four lines of `/bin/sh` that confirm five committed file modes and write two configuration keys.
 
 | IaC property | Present | Basis |
 |---|---|---|
-| Declarative desired state | No — three imperative statements executed in a fixed order | `setup.sh` lines 2–4; step 1 must precede steps 2–3 because the `chmod` raises the mode Git then relies on (3.7) |
-| Idempotent application | Yes — verified: two consecutive runs leave exactly one `core.hooksPath` and one `core.fsmonitor` entry | Probe of a fresh clone; `C-06` |
+| Declarative desired state | No — three imperative statements executed in a fixed order | `setup.sh` lines 2–4; with the modes committed, step 1 is a repair rather than a prerequisite for steps 2–3 (3.7) |
+| Idempotent application | Yes — verified: two consecutive runs leave exactly one `core.hooksPath` and one `core.fsmonitor` entry and no tracked change | Probe of a fresh clone; `C-06`, `C-09` |
 | State file, locking, drift detection | No — the "state" is `.git/config` and the filesystem itself | No such artifact in the tree; drift is observable only by reading the keys (`M-02`) |
 | Parameterisation | No — no arguments, variables, flags or environment inputs | `C-02`; the script body contains none |
-| Positional correctness | Required but unenforced — the relative `chmod .githooks/*` glob and the `$(pwd)` path both depend on the caller's directory | Sub-directory probe: exit 0, `chmod: cannot access '.githooks/*'`, hooks left `0644`, `core.fsmonitor` set to a path under the sub-directory |
+| Positional correctness | Required but unenforced — the relative `chmod .githooks/*` glob and the `$(pwd)` path both depend on the caller's directory | Sub-directory probe: exit 0, `chmod: cannot access '.githooks/*'`, hooks left at their committed `0755`, `core.fsmonitor` set to a path under the sub-directory |
 
-**Configuration management.** Configuration is two repository-local Git keys plus the executable bit on five files, and nothing else — no config file, no environment variable, no command-line override.
+**Configuration management.** Configuration is two repository-local Git keys plus the executable bit the index already records on five files, and nothing else — no config file, no environment variable, no command-line override.
 
 | Configuration item | Set by | Value observed after provisioning | Drift symptom |
 |---|---|---|---|
 | `core.hooksPath` | `setup.sh` line 3 | `.githooks`, a relative path | Unset or wrong value: no hook fires and no marker appears |
 | `core.fsmonitor` | `setup.sh` line 4 | Absolute path `<clone>/.githooks/fsmon` | Stale path: `fatal: cannot exec '<old path>/.githooks/fsmon': No such file or directory` on every Git command |
-| Hook file mode | `setup.sh` line 2 | `755` on all five hooks | Mode lost: Git prints `hint: ... ignored because it's not set as executable.` |
+| Hook file mode | Committed at index `100755`; `setup.sh` line 2 restores it only if a transport dropped it | `755` on all five hooks, already true at clone time | Mode lost in transit: Git prints `hint: ... ignored because it's not set as executable.` until line 2 runs |
 
-Because the two keys live in `.git/config`, configuration is clone-local and invisible to version control: a fresh clone is always unprovisioned, and the checkout used for this specification had both keys unset. Verification is manual and consists of reading the two keys and testing the executable bit — the check is defined as `M-02` in 6.5.6.1 and as Panel 1 in 6.5.5.
+Because the two keys live in `.git/config`, configuration is clone-local and invisible to version control: a fresh clone is always unprovisioned, and the checkout used for this specification had both keys unset while the hook modes were already 0755. Verification is manual and consists of reading the two keys and testing the executable bit — the check is defined as `M-02` in 6.5.6.1 and as Panel 1 in 6.5.5.
 
 **Environment promotion strategy.** There are no `dev`, `staging` or `production` environments, no gate between them and no promotion artifact. The nearest structure is a lifecycle of clone states, each of which a consumer reaches in sequence and none of which is a separate machine.
 
 | State | Entered by | Observable state | Exit criterion |
 |---|---|---|---|
-| Unprovisioned | `git clone` alone | Both keys unset, hooks `0644`, no evidence | `sh setup.sh` run from the work-tree top level |
-| Provisioned | `sh setup.sh` | Keys set, hooks `0755`, evidence still absent | A Git command that dispatches a hook |
+| Unprovisioned | `git clone` alone | Both keys unset, hooks already `0755` from the index, no evidence | `sh setup.sh` run from the work-tree top level |
+| Provisioned | `sh setup.sh` | Keys set, hooks `0755`, evidence still absent, tracked tree clean | A Git command that dispatches a hook |
 | Exercising | The Git operations under investigation | Markers on standard error; artefacts appear and are overwritten per dispatch | The operation set completed and standard error captured |
 | Harvested | Copying the five artefacts out of the clone | Evidence outside the work tree | Artefacts deleted and the tree returned to a clean state |
-| Deactivated | Unsetting both keys and restoring hook modes | No markers, no new artefacts | Clone safe for ordinary use |
+| Deactivated | Unsetting both keys; the committed modes need no restoration | No markers, no new artefacts | Clone safe for ordinary use |
 
-The promotion flow is drawn in Figure 8.6-2, and every transition is a manual command rather than a pipeline stage: nothing in the repository triggers `setup.sh` or a cleanup.
+The promotion flow is drawn in Figure 8.6-2, and every transition is a manual command rather than a pipeline stage: nothing in the repository triggers `setup.sh` or a cleanup; `readme.md` line 5 documents the first transition and nothing documents the rest.
 
 **Backup and disaster recovery.** There is no durable state to protect. Repository content is reconstructed from the origin remote, provisioning is reproducible in 6 ms, and the only distinctive data — the evidence artifacts — is disposable by design and explicitly read, compared and deleted by a consumer outside the repository (`A-08`, `C-10`).
 
 | Asset | Durability today | Recovery |
 |---|---|---|
-| Tracked content (7 files) | Durable at the origin remote; commit `8bb92c7` is the version of record (2.12.1) | `git clone` again; the working copy is 284 kB of `.git` plus 60 kB of tree |
-| Provisioning state (2 keys, 5 modes) | Derived, not backed up | Re-run `sh setup.sh` from the work-tree top level |
+| Tracked content (9 paths) | Durable at the origin remote; commit `e77350b` is the version of record (2.12.1) | `git clone` again; the working copy is 284 kB of `.git` plus 60 kB of tree |
+| Provisioning state (2 keys) | Derived, not backed up; the file modes are committed with the code | Re-run `sh setup.sh` from the work-tree top level |
 | Evidence artifacts | Last-write-wins per hook, never backed up | Re-run the Git operations that dispatch the hooks; the previous snapshot is unrecoverable once overwritten (`SL-07`) |
 | Captured standard error | Not retained by the fixture at all | Only the surrounding job's log, if it captured standard error (6.5.2.2) |
 
 The recovery objectives follow directly: **RPO** is the last push to the origin remote, because nothing else is authoritative; **RTO** is one clone plus 6 ms of provisioning, with network transfer the dominant and unbounded term (a same-filesystem clone of this repository took 0.011 s). No replication, failover path or restore drill exists, and none is meaningful for a fixture whose output the Git commands under test regenerate on demand.
 
-
 ## 8.3 Cloud Services
 
 **The system does not use cloud services, and no cloud architecture is documented here.**
 
-The reason is structural rather than a matter of degree. Nothing in the repository can consume a cloud service: there is no SDK, no client library, no endpoint, no credential reference, no managed-service name and no network utility in any of the seven tracked files, and the only commands any of them invokes are `chmod`, `pwd` and `git config` in `setup.sh`, plus `env`, `cut`, `sort`, `basename` and `git` in the hook bodies. `C-01` records the same property as a constraint: no dependency may be installed and no network access may occur. Every computation the fixture performs is local, every artifact it produces is a file in the work tree, and every dispatch is a child process of a Git command that the consumer already ran.
+The reason is structural rather than a matter of degree. Nothing in the repository can consume a cloud service: there is no SDK, no client library, no endpoint, no credential reference, no managed-service name and no network utility in any of the seven fixture paths, and the only commands any of them invokes are `chmod`, `pwd` and `git config` in `setup.sh`, plus `env`, `cut`, `sort`, `basename` and `git` in the hook bodies. `C-01` records the same property as a constraint: no dependency may be installed and no network access may occur. Every computation the fixture performs is local, every artifact it produces is a file in the work tree, and every dispatch is a child process of a Git command that the consumer already ran.
 
-The keyword sweep in 8.1 searched all seven files case-insensitively for `aws`, `gcp`, `azure`, `s3`, `ec2`, `lambda`, `serverless`, `vercel`, `netlify`, `heroku`, `cloudformation`, `terraform`, `pulumi` and `serverless` alongside the container and pipeline vocabulary, and returned zero hits. Presence checks for provider configuration files and credential stores also found nothing, and the fixture holds no account identifier, region, role or secret name that a provider-side control could attach to.
+The keyword sweep in 8.1 searched the seven fixture paths case-insensitively for `aws`, `gcp`, `azure`, `s3`, `ec2`, `lambda`, `serverless`, `vercel`, `netlify`, `heroku`, `cloudformation`, `terraform`, `pulumi` and `serverless` alongside the container and pipeline vocabulary, and returned zero hits; the two tracked `blitzy/documentation/` records are outside that sweep, being prose that names such services without binding to one. Presence checks for provider configuration files and credential stores also found nothing, and the fixture holds no account identifier, region, role or secret name that a provider-side control could attach to.
 
 | Cloud concern | Status in this system | Basis |
 |---|---|---|
-| Provider selection and justification | No provider is selected or referenced | Zero provider-name hits across all tracked files |
+| Provider selection and justification | No provider is selected or referenced | Zero provider-name hits across the seven fixture paths |
 | Core services with versions | None — no managed compute, storage, queue, database or identity service is used | No SDK, endpoint, bucket, queue or role name appears anywhere |
 | High availability design | Not applicable — no hosted component to make highly available; availability is the host's Git binary and filesystem | The fixture is a child process of a command the consumer invokes |
 | Cost optimisation | Not applicable — no metered resource is created | The only metered costs are the host's disk and the CI runner's minutes, both external |
 | Security and compliance | No cloud control plane, IAM policy, key management or audit trail exists to configure | Evidence is written to the local filesystem only; `ADR-04` keeps values out of it |
 
-**Nearest equivalent, and why it is not a dependency.** One third-party hosted service appears in the picture at all: the Git host that serves the origin remote, observed in `.git/config` as `https://github.com/lakshya-blitzy/AINF-3190.git`. It is used exclusively by Git for `clone`, `fetch` and `push` — the fixture never contacts it — and it can be replaced by any transport able to deliver the seven tracked files, including a local path or a filesystem copy. Whether anonymous read succeeds against that URL could not be verified from this environment; the observed clone carries an empty `credential.helper` and `credential.interactive=false`, so a consumer that needs authenticated access must supply its own credential mechanism outside the repository.
+**Nearest equivalent, and why it is not a dependency.** One third-party hosted service appears in the picture at all: the Git host that serves the origin remote, observed in `.git/config` as `https://github.com/lakshya-blitzy/AINF-3190.git`. It is used exclusively by Git for `clone`, `fetch` and `push` — the fixture never contacts it — and it can be replaced by any transport able to deliver the nine tracked paths, including a local path or a filesystem copy. Whether anonymous read succeeds against that URL could not be verified from this environment; the observed clone carries an empty `credential.helper` and `credential.interactive=false`, so a consumer that needs authenticated access must supply its own credential mechanism outside the repository.
 
 | Property of the Git host | Relevance to the fixture | Control available in the repository |
 |---|---|---|
 | Availability during `git clone` | Determines whether a consumer can obtain the fixture at all | None — no mirror, cache or vendored copy exists |
-| Authentication and authorisation | Governs read and push access to the seven files | None — no credential reference in any tracked file |
+| Authentication and authorisation | Governs read and push access to the tracked paths | None — no credential reference in any tracked file |
 | Retention of pushed history | The only durable copy of the fixture (`RPO`, 8.2.2) | None — no backup, tag or release artifact |
 | Provider-side audit and logging | Records who cloned or pushed | None — the fixture produces no telemetry (6.5) |
 
 Cloud services are therefore absent by construction, not by omission, and no cloud requirement can be satisfied from inside this repository. Any cloud posture a reviewer needs — identity, network egress control, key management, provider-side audit — belongs entirely to the environment that hosts a clone.
 
-
 ## 8.4 Containerization
 
 **The system does not use containers, and no containerization architecture is documented here.**
 
-There is no `Dockerfile`, no `docker-compose.yml`, no `.dockerignore`, no registry reference, no image name or tag, and no build context definition anywhere in the seven tracked files or in the nine-commit history. The stack does not need one: the three host packages that carry the entire implementation — a POSIX shell, Git and GNU coreutils — are prerequisites on any host that can run a Git command at all, and the fixture's complete runtime footprint is a 284 kB `.git` directory plus a 60 kB work tree. An image would add a distribution layer, a base-image lifecycle and a scanning obligation to a system whose total content is 979 bytes of shell script, and would introduce a failure mode the fixture does not have today: the absolute `core.fsmonitor` path is captured at provisioning time, so an image that provisions at build time and runs the clone at a different path breaks fsmon on every command — the exact failure measured when a provisioned clone was renamed (`fatal: cannot exec '<old path>/.githooks/fsmon': No such file or directory`).
+There is no `Dockerfile`, no `docker-compose.yml`, no `.dockerignore`, no registry reference, no image name or tag, and no build context definition anywhere in the seven fixture paths or in the 14-commit history. The stack does not need one: the three host packages that carry the entire implementation — a POSIX shell, Git and GNU coreutils — are prerequisites on any host that can run a Git command at all, and the fixture's complete runtime footprint is a 284 kB `.git` directory plus a 60 kB work tree. An image would add a distribution layer, a base-image lifecycle and a scanning obligation to a system whose tracked content is 1,076 bytes over 24 lines, and would introduce a failure mode the fixture does not have today: the absolute `core.fsmonitor` path is captured at provisioning time, so an image that provisions at build time and runs the clone at a different path breaks fsmon on every command — the exact failure measured when a provisioned clone was renamed (`fatal: cannot exec '<old path>/.githooks/fsmon': No such file or directory`).
 
 If a consumer chooses to wrap the fixture in an image anyway — the common case being a CI job that must characterise a specific job image — the obligations below follow from the code and from the provisioning and relocation probes, and they are obligations of that consumer's image, not of this repository.
 
@@ -5927,8 +5868,8 @@ If a consumer chooses to wrap the fixture in an image anyway — the common case
 |---|---|---|
 | Platform selection | None; the fixture is container-agnostic and assumes only a POSIX filesystem | `setup.sh` and hook bodies invoke nothing container-specific |
 | Base image strategy | Consumer's choice; must provide `/bin/sh`, Git with `core.hooksPath`, `core.fsmonitor` and `reference-transaction`, and `chmod`/`env`/`cut`/`sort`/`basename` | `A-01`, `A-02`, `C-01`, `C-02` |
-| Image versioning | The commit identifier is the only version of record — `8bb92c7` at the time of writing | No tag, image tag, changelog or version file exists (2.12.1) |
-| Build optimisation | Nothing to compile or bundle; the build context is 979 bytes of content, so layer caching and multi-stage builds have no subject | No generated, vendored or compiled artifact in the tree |
+| Image versioning | The commit identifier is the only version of record — `e77350b` at the time of writing | No tag, image tag, changelog or version file exists (2.12.1) |
+| Build optimisation | Nothing to compile or bundle; the build context is 1,076 bytes of tracked content, so layer caching and multi-stage builds have no subject | No generated, vendored or compiled artifact in the tree |
 
 **Build and run rules for a consumer image.** Four rules follow from measured behaviour, and each addresses a failure that produces no error at build time:
 
@@ -5936,11 +5877,10 @@ If a consumer chooses to wrap the fixture in an image anyway — the common case
 |---|---|---|
 | Run `sh setup.sh` at container start from the work-tree top level, not at build time | `core.fsmonitor` stores `$(pwd)`; a build-time path rarely matches the runtime path | `fatal: cannot exec ... fsmon` on every Git command, while the other four hooks still fire |
 | Provision as the same user that will run Git, with the work tree writable | The write targets are `.git/config` and the work-tree top level | Provisioning succeeds but no artifact can be written, or `reference-transaction` aborts the ref update with exit 128 |
-| Do not rely on the executable bit surviving the build context | The hooks are stored `100644`; the mode is raised only by the `chmod` on line 2 | Git prints `hint: ... ignored because it's not set as executable.` and no evidence appears |
+| Carry the committed execute bit through the build context — a copy that does not preserve modes, or a Windows host, will drop it, and `setup.sh` line 2 is the repair | The five hooks are committed at index mode 100755, so a mode-preserving `COPY` or clone needs no `chmod` at all | Without the bit and without the repair run, Git prints `hint: ... ignored because it's not set as executable.` and no evidence appears |
 | Copy artifacts out before the container exits, then delete them | Each dispatch truncates its file and nothing persists after the container ends | Evidence lost with the container; committed evidence would enter history |
 
 **Security scanning.** The repository introduces no dependency that a scanner would examine: no package manifest, no lockfile, no vendored source and no downloaded binary. Scanning effort therefore belongs entirely to the consumer's base image and to the Git binary the image ships, and any finding belongs to that image rather than to this fixture. The fixture's own security-relevant properties are limited to three: the artifacts contain environment variable names only (`ADR-04`), they are created with the process umask — observed `0644`, so they are readable by other users of the host — and no hook can block a Git operation.
-
 
 ## 8.5 Orchestration
 
@@ -5967,14 +5907,13 @@ There is no cluster, no scheduler, no service definition, no replica count, no h
 
 Two consequences follow for anyone treating these dispatches as scheduled work. First, ordering is observable only on the live standard-error stream; the artifacts themselves carry no sequence information, so a harness that needs order must capture stderr (6.5.2.2). Second, **there is no concurrency control at all**: each hook writes its single fixed target with a truncating redirection, so two Git commands running concurrently in the same clone interleave their writes to `AINF3190-<hook>.txt` on a last-writer-wins basis, and nothing detects or serialises that. Parallelism is therefore safe across clones and unmanaged within one clone — a consumer that runs Git concurrently in a single provisioned work tree must accept that the evidence is one interleaving rather than one snapshot per command.
 
-
 ## 8.6 CI/CD Pipeline
 
 **No CI/CD pipeline exists in the repository, by design.** There is no `.github/` directory, no `.gitlab-ci.yml`, no `.circleci/`, no `Jenkinsfile`, no pipeline vocabulary in any tracked file, and therefore no trigger, stage, gate, runner requirement or release job that can be described as implemented. `readme.md` bounds the fixture to ticket AINF-3190, and `C-11` records that no automated assertion exists at all. What follows is therefore stated in two parts, as everywhere else in this section: the pipeline the repository *has* — a manual clone-and-provision sequence — and the obligations an adopting pipeline inherits when it wraps that sequence.
 
 ### 8.6.1 Build Pipeline
 
-**Source control triggers.** None. Nothing in the repository observes a commit, a push, a tag or a schedule. Nine commits exist on `main` and on the working branch, no tags exist, and every ref resolves to `8bb92c7`, which is the version of record (2.12.1). Provisioning is invoked by a person typing `sh setup.sh` or by a job definition written outside this repository.
+**Source control triggers.** None. Nothing in the repository observes a commit, a push, a tag or a schedule. Fourteen commits exist, no tags exist, and the refs have diverged: `0112_01`, `origin/0112_01` and `HEAD` sit at `e77350b` (the version of record, 2.12.1), `main`, `origin/main` and `origin/HEAD` at `8bb92c7`, and `origin/blitzy-97c86802-3ae2-4d42-a366-1ff4e0230a87` at `e6d16a0`. Provisioning is invoked by a person typing `sh setup.sh`, as `readme.md` line 5 instructs, or by a job definition written outside this repository.
 
 | Trigger type | Present | Basis |
 |---|---|---|
@@ -5991,24 +5930,25 @@ Two consequences follow for anyone treating these dispatches as scheduled work. 
 | Git supporting `core.hooksPath`, `core.fsmonitor` and `reference-transaction` | Each key and hook name is load-bearing; an older build silently dispatches a subset (`A-01`) | 2.43.0 |
 | `chmod`, `env`, `cut`, `sort`, `basename` on `PATH` | Provisioning and the capture pipeline in every hook body (`A-02`) | GNU coreutils 9.4 |
 | Writable work-tree top level and `.git/config` | The only two write targets in the whole system | Available; provisioning succeeded as an ordinary user |
+| A transport that preserves the committed execute bit | The hooks are index mode 100755; a mode-dropping checkout needs line 2 of `setup.sh` to repair it | Preserved by `git clone` on this host |
 | No package manager, no network at run time | `C-01` forbids installing a dependency or reaching the network | Verified — the fixture makes no network call |
 
-**Dependency management.** There is nothing to manage: no manifest, no lockfile, no vendored source, no version pin and no download step. The consequence is a version-skew risk rather than a supply-chain risk — the git and coreutils versions a runner happens to ship are unpinned, and `A-01` records that no version floor is declared anywhere in the checkout, so a runner whose Git lacks `core.fsmonitor` or `reference-transaction` produces a silent subset of the five probes rather than an error.
+**Dependency management.** There is nothing to manage: no manifest, no lockfile, no vendored source, no version pin and no download step. The consequence is a version-skew risk rather than a supply-chain risk — the Git and coreutils versions a runner happens to ship are unpinned, and `A-01` records that no version floor is declared anywhere in the checkout, so a runner whose Git lacks `core.fsmonitor` or `reference-transaction` produces a silent subset of the five probes rather than an error.
 
 **Artifact generation and storage.** The "build output" of this system is a provisioned clone and the evidence that clone writes. Neither is published anywhere; there is no registry, package feed, bucket or release asset.
 
 | Artifact | Produced by | Size observed | Storage recommendation |
 |---|---|---|---|
-| Provisioned clone (2 keys, 5 modes) | `sh setup.sh` | `.git` 284 kB + tree 60 kB | Not an artifact — regenerate it in 6 ms instead of caching it |
+| Provisioned clone (2 keys; the hook modes are committed) | `sh setup.sh` | `.git` 284 kB + tree 60 kB | Not an artifact — regenerate it in 6 ms instead of caching it |
 | Five evidence files | One Git dispatch per hook | 286–375 bytes each; 1,761 bytes total | Copy out of the clone into the job log or an evidence store, then delete; never commit (`AL-07`) |
 | Standard-error stream | The Git commands and the hooks | One line per dispatch plus Git's own warnings | Capture as the job log; it is the only place dispatch order exists (6.5.2.2) |
-| Commit identifier | `git rev-parse HEAD` | `8bb92c7` today | Record it beside the evidence so a result can be tied to a fixture version |
+| Commit identifier | `git rev-parse HEAD` | `e77350b` today | Record it beside the evidence so a result can be tied to a fixture version |
 
 **Quality gates.** None exist — no test runner, no expected-output fixture, no comparison script, and no hook that can fail a Git operation. The gates below are recommendations an adopting pipeline can implement externally; each is defined already in 6.5.6.2 and restated here as the build-side check that corresponds to it.
 
 | Recommended gate | Evaluation | Threshold | Reference |
 |---|---|---|---|
-| Provisioning applied | Read both keys and test the executable bit on all five hooks | Any missing key or mode → fail | `M-02`, `AL-01`, `AL-02` |
+| Provisioning applied | Read both keys and test the executable bit on all five hooks | Any missing key, or a hook whose committed mode was lost and not restored → fail | `M-02`, `AL-01`, `AL-02` |
 | Coverage reached | Count `AINF3190-*.txt` at the top level after the exercise sequence | Fewer than 5 → fail or flag | `M-03`, `AL-03` |
 | Capture non-empty | Line count of each artifact | Any artifact with 0 lines → fail | `M-04`, `AL-04` |
 | Evidence not staged | `git diff --cached --name-only` matched against `AINF3190-` | Any match → fail before commit | `AL-07` |
@@ -6016,28 +5956,21 @@ Two consequences follow for anyone treating these dispatches as scheduled work. 
 
 ### 8.6.2 Deployment Pipeline
 
-**Deployment strategy.** No blue-green, canary or rolling strategy applies, because there is no versioned artifact to swap and no traffic to shift. The deployment is a clone provisioned in place, and the nearest safe technique is the one the code actually supports: an idempotent re-apply of `setup.sh`, which rewrites the same two keys and the same five modes without accumulating state, plus a measured teardown for rollback.
-
-| Strategy | Applicability | Reason |
-|---|---|---|
-| Blue-green | None | No second environment and no artifact to switch; the only output is a file set in one work tree |
-| Canary | None | No traffic distribution and no partial-version concept; the fixture is either provisioned or not |
-| Rolling | None | No instance fleet; each clone is provisioned atomically by three idempotent statements |
-| Re-apply (idempotent re-provision) | Applicable — the supported technique | Two consecutive runs leave exactly one `core.hooksPath` and one `core.fsmonitor` entry (`C-06`) |
+| Re-apply (idempotent re-provision) | Applicable — the supported technique | Two consecutive runs leave exactly one `core.hooksPath` and one `core.fsmonitor` entry and no tracked change (`C-06`, `C-09`) |
 
 **Figure 8.6-1 — Deployment workflow as built: a manual sequence with two failure branches.**
 
 ```mermaid
 flowchart TD
     TriggerNode["Trigger - a consumer decides to characterise a job environment"]
-    CheckoutNode["git clone from origin<br/>7 files, 284 kB of .git"]
+    CheckoutNode["git clone from origin<br/>9 tracked paths, 284 kB of .git"]
     ProvisionNode["sh setup.sh from the work-tree top level<br/>chmod + 2 git config writes, 6 ms"]
     VerifyNode{"Both keys set<br/>and all 5 hooks 0755?"}
     ReprovisionNode["Re-run from the top level<br/>or chmod +x .githooks/*"]
     ExerciseNode["Run the Git operations under investigation"]
     CaptureNode["Capture standard error of every command"]
     HarvestNode["Copy AINF3190-*.txt out of the clone"]
-    CleanupNode["Delete artefacts, unset both keys,<br/>restore hook modes"]
+    CleanupNode["Delete artefacts and unset both keys;<br/>the committed hook modes need no restoration"]
     FailNode["Evidence partial or invalid<br/>hooks silent, or fsmon cannot exec"]
 
     TriggerNode --> CheckoutNode --> ProvisionNode --> VerifyNode
@@ -6049,7 +5982,7 @@ flowchart TD
     VerifyNode -->|"exit 0 but hooks silent"| FailNode
 ```
 
-The two failure branches are the operational point of the figure. A provisioning run from a sub-directory exits **0** while printing `chmod: cannot access '.githooks/*'` — so the exit status cannot be the gate, and `VerifyNode` must read the keys and modes instead. A clone that moved after provisioning produces `fatal: cannot exec '<old path>/.githooks/fsmon': No such file or directory` on every Git command, while the other four hooks still fire, so the evidence looks present but is incomplete.
+The two failure branches are the operational point of the figure. A provisioning run from a sub-directory exits **0** while printing `chmod: cannot access '.githooks/*'` — so the exit status cannot be the gate, and `VerifyNode` must read the keys and modes instead; the hook modes themselves survive that mistake because they are committed. A clone that moved after provisioning produces `fatal: cannot exec '<old path>/.githooks/fsmon': No such file or directory` on every Git command, while the other four hooks still fire, so the evidence looks present but is incomplete.
 
 **Environment promotion workflow.** There are no `dev`, `staging` or `production` tiers. The workflow below is the closest structure that exists: a sequence of clone states, each entered by one manual command and each with a check that must pass before the next is meaningful. The state definitions are in 8.2.2 and the checks are `M-02` and `M-03` in 6.5.6.1.
 
@@ -6058,11 +5991,11 @@ The two failure branches are the operational point of the figure. A provisioning
 ```mermaid
 flowchart LR
     subgraph Unprov["State 1 - Unprovisioned"]
-        U1["Fresh clone: both keys unset,<br/>hooks 0644, no evidence"]
+        U1["Fresh clone: both keys unset,<br/>hooks already 0755 from the index, no evidence"]
     end
 
     subgraph Prov["State 2 - Provisioned"]
-        P1["Keys set, hooks 0755,<br/>evidence still absent"]
+        P1["Keys set, hooks 0755,<br/>evidence still absent, tree clean"]
     end
 
     subgraph Exerc["State 3 - Exercising"]
@@ -6074,7 +6007,7 @@ flowchart LR
     end
 
     subgraph Deact["State 5 - Deactivated"]
-        D1["Keys unset, hooks restored to 0644,<br/>no markers produced"]
+        D1["Keys unset, hooks still 0755 as committed,<br/>no markers produced"]
     end
 
     U1 -->|"sh setup.sh from the top level - gate M-02"| P1
@@ -6086,19 +6019,18 @@ flowchart LR
 
 Promotion is not a move between machines but a move between states of one clone; the deactivated state is reachable from the harvested state and returns to provisioned only by re-running `setup.sh`. Two of the four gates are the ones most often skipped in practice: `M-03` (all five artifacts present) separates an unexercised entry point from a failed capture, and the pre-commit gate protects history, because no `.gitignore` and no hook prevents an artifact from being committed.
 
-**Rollback procedures.** Rollback is a four-command teardown, verified against a provisioned probe clone: after it, both keys are unset, the hooks are back to `0644`, no markers appear, and `git status` is clean. There is no partial rollback state and nothing is left behind, because the fixture's footprint is exactly the two keys, five modes and up to five files.
+**Rollback procedures.** Rollback is a four-command teardown, verified against a provisioned probe clone: after it, both keys are unset, the hooks remain at their committed `0755` mode, no markers appear, and `git status` is clean. There is no partial rollback state and nothing is left behind, because the fixture's footprint is exactly the two keys and up to five files — the file modes belong to the commit, not to the provisioning run.
 
 | Step | Command | Verification |
 |---|---|---|
 | 1 | `git config --local --unset core.hooksPath` | `git config --local --get core.hooksPath` exits 1 |
 | 2 | `git config --local --unset core.fsmonitor` | `git config --local --get core.fsmonitor` exits 1 |
-| 3 | `git checkout -- .githooks` | Modes back to `0644`, matching the indexed `100644` |
+| 3 | `git checkout -- .githooks` (only needed after a local edit; a checkout restores the committed `100755` mode) | `git ls-files -s .githooks` reports `100755` and `stat -c %a` reports 755 |
 | 4 | `rm -f AINF3190-*.txt` | `git status --porcelain` empty; no marker on the next Git command |
 
 **Post-deployment validation.** Validation is the three readings of Panel 1 and Panel 2 in 6.5.5, performed manually or by an external script: both configuration keys present, all five hooks executable, and — after the exercise sequence — five artifacts present with non-zero line counts. Nothing validates itself, and a failure in the third reading has two distinct causes that must be distinguished by comparing the standard-error markers against the artifact set: an entry point that never fired, or a capture whose write failed.
 
-**Release management.** No release process exists: no tags, no release notes, no changelog, no version file, no artifact publication and no environment-specific promotion artifact. The commit identifier is the whole of the release record, and `2.12.1` establishes `8bb92c7` as the single version of record for the requirement set. Any consumer that needs reproducibility must pin that identifier in its own job definition, because nothing inside the repository declares a version for itself.
-
+**Release management.** No release process exists: no tags, no release notes, no changelog, no version file, no artifact publication and no environment-specific promotion artifact. The commit identifier is the whole of the release record, and `2.12.1` establishes `e77350b` as the single version of record for the requirement set, with `main` and `origin/main` still at `8bb92c7`. Any consumer that needs reproducibility must pin that identifier in its own job definition, because nothing inside the repository declares a version for itself.
 
 ## 8.7 Infrastructure Monitoring
 
@@ -6157,27 +6089,26 @@ There is no audit trail. The only durable records of activity are Git's own: the
 
 | Audit question | Evidence available | Retention |
 |---|---|---|
-| Which fixture version produced this evidence? | `git rev-parse HEAD` — `8bb92c7` at the time of writing | Durable at the origin remote |
+| Which fixture version produced this evidence? | `git rev-parse HEAD` — `e77350b` at the time of writing, with `main` and `origin/main` still at `8bb92c7` | Durable at the origin remote |
 | Which entry points were exercised? | Presence of `AINF3190-<hook>.txt` at the top level | Until the next dispatch or a cleanup |
 | When was the evidence captured? | The file's modification time; nothing inside the file | Overwritten on the next dispatch of that hook (`SL-07`) |
 | Which variables were visible? | Identifier names only, one per line, sorted | Same last-write-wins limit |
-| Who provisioned the clone? | Nothing — provisioning leaves no record | Not available at all |
+| Who provisioned the clone? | Nothing — provisioning leaves no record, and the hook modes are identical before and after | Not available at all |
 
 A compliance process that depends on this fixture must therefore capture three things around it: the commit identifier, the standard-error stream of every command, and a copy of the artifacts. Nothing in the repository will retain them.
 
-
 ## 8.8 Network Architecture
 
-**No network architecture is required, because the system opens no network connection at run time.** The seven tracked files contain no network utility — no `curl`, `wget`, `ssh`, `nc` or socket call — and `C-01` records the absence as a constraint: nothing may be installed and nothing may reach the network. Every byte the fixture processes is already in the local clone, and every byte it emits is written to the local filesystem or to the standard error of the process that ran Git.
+**No network architecture is required, because the system opens no network connection at run time.** The seven fixture paths contain no network utility — no `curl`, `wget`, `ssh`, `nc` or socket call — and `C-01` records the absence as a constraint: nothing may be installed and nothing may reach the network. Every byte the fixture processes is already in the local clone, and every byte it emits is written to the local filesystem or to the standard error of the process that ran Git.
 
 | Network property | Determination | Basis |
 |---|---|---|
 | Listening ports | None — no process binds a socket, so there is no inbound surface at all | Each unit of execution is a short-lived shell child with no server construct |
-| Egress at run time | None — zero network calls attributable to the fixture | No network utility in any of the seven files; verified by inspection of their complete bodies |
+| Egress at run time | None — zero network calls attributable to the fixture | No network utility in any of the seven fixture paths; verified by inspection of their complete bodies |
 | DNS and TLS terminated by the fixture | None — any name resolution or TLS belongs to Git's transport, not to this code | Only `git` and coreutils are invoked |
 | Protocol and framing | None — output is one plain sentence on descriptor 2 and a plain sorted list in a file | Hook body lines 2 and 3; no serialisation, no header, no content type |
 
-**The single network edge that exists is Git's own.** The observed clone carries `remote.origin.url = https://github.com/lakshya-blitzy/AINF-3190.git`, used for `clone`, `fetch` and `push` and for nothing else. It is a property of how the fixture is distributed, not of how it runs: the same seven files delivered by a local path or a filesystem copy need no network whatsoever.
+**The single network edge that exists is Git's own.** The observed clone carries `remote.origin.url = https://github.com/lakshya-blitzy/AINF-3190.git`, used for `clone`, `fetch` and `push` and for nothing else. It is a property of how the fixture is distributed, not of how it runs: the same nine tracked paths delivered by a local path or a filesystem copy need no network whatsoever.
 
 **Figure 8.8-1 — Network surface as built: one outbound transport edge used only to obtain the fixture.**
 
@@ -6210,7 +6141,6 @@ flowchart LR
 
 **Requirements a consumer's network policy must satisfy.** Exactly one: outbound VCS access to the origin remote at clone time, in whatever form the host's policy allows (HTTPS, SSH or a local mirror), together with whatever authentication that path needs — the observed clone carries an empty `credential.helper` and `credential.interactive=false`, so credentials must come from the environment. After the clone, the fixture works fully offline: no inbound rule, no port, no proxy exemption and no egress allowance is needed for provisioning, dispatch or evidence capture. The only other network-dependent action is `git push`, which is how the fixture's content and history are updated and is unrelated to running it.
 
-
 ## 8.9 Cost Estimates, Resource Sizing and External Dependencies
 
 **Cost estimates.** The repository itself creates no billable resource of any kind: no compute instance, storage bucket, managed service, licence or subscription is defined, referenced or required, so its own infrastructure cost is **$0.00**. Every cost it induces is a marginal draw on resources the consumer already pays for, and the table below expresses those draws in the units the measurements support rather than in currency, because the price of a CPU-second or a runner-minute belongs to the consuming environment and cannot be derived from this repository.
@@ -6220,7 +6150,7 @@ flowchart LR
 | Provisioning CPU | 0.006 s wall, 0.007 s CPU, 7.3 MB peak RSS | 10,000 provisioning runs ≈ 70 s of CPU in total | `sh setup.sh` timed on a fresh clone |
 | Dispatch CPU | About 2.0 ms per capture, 4.0 ms user + 4.4 ms system per hook child | 10,000 captures ≈ 20 s of CPU | `M-06`; `wait4` measurement of one hook child |
 | Disk | About 344 kB per clone (284 kB `.git` + 60 kB tree); evidence capped at 1,761 bytes | 100 concurrent clones ≈ 34 MB plus 176 kB of evidence | `du -sk` on a provisioned clone |
-| Network transfer | Zero at run time; one clone at distribution time | One clone per consumer, or zero if delivered from a local path | No network call in any tracked file |
+| Network transfer | Zero at run time; one clone at distribution time | One clone per consumer, or zero if delivered from a local path | No network call in any of the seven fixture paths |
 | Licensing | No licence file exists, so no licence terms are granted by the repository | Legal review is the consumer's cost, not a metered one | No `LICENSE` file in the tree |
 
 Two consequences follow for anyone budgeting this work. The dominant cost is not the fixture at all but the Git operations a job runs in order to exercise it — a dispatch costs about 2 ms against a Git command that may take far longer — and the only avoidable waste is caching provisioned clones (re-provisioning costs 6 ms) or letting artifacts accumulate across runs (they are bounded per clone but unbounded across clones, 6.5.3.5).
@@ -6240,12 +6170,12 @@ Two consequences follow for anyone budgeting this work. The dominant cost is not
 |---|---|---|---|
 | Git | Provides `core.hooksPath`, `core.fsmonitor` and the `reference-transaction` hook, and dispatches every probe | 2.43.0 | No hooks fire, or a silent subset of the five probes (`A-01`) |
 | POSIX shell at `/bin/sh` | Executes `setup.sh` and every hook body under a `#!/bin/sh` shebang | `dash` | Scripts fail or behave differently under a non-conforming shell (`C-02`) |
-| `chmod`, `env`, `cut`, `sort`, `basename` | Provisioning raises the executable bit; the capture pipeline reads and normalises the environment | GNU coreutils 9.4 | Provisioning or capture fails outright (`A-02`) |
-| POSIX filesystem with working modes | The whole activation mechanism is a mode change; evidence is a file write | `core.filemode = true` observed | Hooks stay `0644` and Git ignores them; no evidence is written |
+| `chmod`, `env`, `cut`, `sort`, `basename` | `setup.sh` confirms or restores the executable bit; the capture pipeline reads and normalises the environment | GNU coreutils 9.4 | Provisioning or capture fails outright (`A-02`) |
+| A transport or checkout that preserves the committed execute bit | The five hooks are index mode 100755, so the execute bit is part of the delivered content rather than something provisioning grants | `git clone` on a POSIX host preserves it; archive extraction, a Windows checkout or `core.fileMode = false` may not | A clone that lost the bit runs no hook and produces no evidence until `setup.sh` line 2 restores the mode |
+| POSIX filesystem with working modes | Evidence is a file write into a directory whose mode semantics `chmod` can address | `core.filemode = true` observed | No evidence is written, and the repair path itself cannot run |
 | Work tree with writable top level | Artifact path comes from `git rev-parse --show-toplevel`; the target must be writable | Available | No artifacts, or a blocked ref update with exit 128 (`A-03`, `C-08`) |
 | Origin remote over the network | Distribution only — not needed to run | `https://github.com/lakshya-blitzy/AINF-3190.git` | The fixture cannot be obtained or updated; a local copy removes the dependency entirely |
 | Consumer-supplied credential for that remote, if it is not anonymously readable | Git transport authentication; the observed clone has an empty `credential.helper` | Not verifiable from this environment | Clone fails for a consumer without a credential mechanism |
-
 
 ## 8.10 Maintenance and Disaster Recovery Procedures
 
@@ -6256,62 +6186,61 @@ Two consequences follow for anyone budgeting this work. The dominant cost is not
 | Verify provisioning | Before every evidence run, and after any clone relocation | Read both keys and `test -x` on all five hooks (`M-02`) | Both keys were unset in the checkout used for this specification; a silent gap produces no evidence at all |
 | Re-provision after a move | Any change to the clone's absolute path | `sh setup.sh` from the work-tree top level | `core.fsmonitor` stores `$(pwd)`; a stale path yields `fatal: cannot exec ... fsmon` on every Git command (`C-07`, `A-07`) |
 | Delete artifacts | After harvesting, and before any commit | `rm -f AINF3190-*.txt`; `git status --porcelain` | No `.gitignore` and no commit hook prevent evidence from entering history (`AL-07`) |
-| Restore hook modes | After a forced restore or a fresh clone | `git checkout -- .githooks` returns the files to `0644`, then `sh setup.sh` re-raises them | The index stores the hooks at `100644`; a checkout discards the executable bit (`C-09`, `A-09`) |
+| Confirm the committed execute bit | After a forced restore, or on a clone whose transport discards modes | `git ls-files -s .githooks` reports 100755 and `stat -c %a` reports 755; `sh setup.sh` line 2 restores the bit if it was lost | The index stores the hooks at 100755, so a checkout restores the executable bit rather than discarding it (`C-09`, `A-09`) |
 | Re-verify after a Git upgrade | Whenever the host's Git changes | Repeat the five-entry-point coverage check (`M-03`) | No version floor is declared, so a Git build lacking `reference-transaction` or `core.fsmonitor` degrades silently (`A-01`) |
 
-Change control on the fixture itself is a review rule, not a mechanism: per `2.12.1`, a commit that adds or renames a hook, alters the artifact path or name, introduces a conditional or explicit exit into a hook body, or changes the capture filter changes the requirement set and must add a row to the version table there. Nothing in the repository enforces the rule, because `C-11` records that no automated assertion exists.
+Change control on the fixture itself is a review rule, not a mechanism: per `2.12.1`, a commit that adds or renames a hook, alters the artifact path or name, introduces a conditional or explicit exit into a hook body, changes the capture filter, or changes the mode the hooks are committed with changes the requirement set and must add a row to the version table there. Nothing in the repository enforces the rule, because `C-11` records that no automated assertion exists.
 
 **Disaster recovery.** Every failure mode below has a defined recovery, and each was reproduced in a throwaway clone or follows directly from a single statement of `setup.sh`. None requires data restoration beyond a fresh clone.
 
 | Scenario | Symptom | Recovery | Basis |
 |---|---|---|---|
-| Clone lost or corrupted | No working copy | `git clone` from the origin remote, then `sh setup.sh` from the top level | Content is 7 files, 284 kB of `.git`; provisioning takes 6 ms |
+| Clone lost or corrupted | No working copy | `git clone` from the origin remote, then `sh setup.sh` from the top level | Content is 9 tracked paths, 284 kB of `.git`; provisioning takes 6 ms |
 | Clone relocated or renamed after provisioning | `fatal: cannot exec '<old path>/.githooks/fsmon': No such file or directory` on every Git command, while the other four hooks still fire | Re-run `sh setup.sh` at the new path | Reproduced by renaming a provisioned clone |
-| `setup.sh` run from a sub-directory | Exit **0**, `chmod: cannot access '.githooks/*'` on standard error, hooks left `0644`, `core.fsmonitor` pointing under the sub-directory | Re-run from the work-tree top level; verify modes and both keys | Reproduced in a probe clone |
+| `setup.sh` run from a sub-directory | Exit **0**, `chmod: cannot access '.githooks/*'` on standard error, hooks left at their committed `0755`, `core.fsmonitor` pointing under the sub-directory | Re-run from the work-tree top level; verify both keys and the fsmonitor path | Reproduced in a probe clone |
 | Configuration lost or overwritten | No markers, no artifacts | Re-run `sh setup.sh`; idempotent, leaves exactly one entry per key | Two consecutive runs verified |
-| Hooks not executable after a restore | `hint: The '.githooks/<name>' hook was ignored because it's not set as executable.` | `chmod +x .githooks/*` from the top level | Git's own diagnostic (6.5.2.4) |
+| Execute bit lost in a transport that discards modes | `hint: The '.githooks/<name>' hook was ignored because it's not set as executable.` | `sh setup.sh` (or `chmod +x .githooks/*`) from the work-tree top level | Git's own diagnostic (6.5.2.4); the index still records 100755 |
 | Ref update blocked | `fatal: ref updates aborted by hook`, exit 128 | Make the work-tree top level writable, repeat the command | The single fail-closed path (`F-005`, `C-08`) |
 | Evidence committed to history | Identifier names persist in the repository permanently | Repository owner decides whether history must be rewritten; no automated remedy exists | `C-10`, `AL-07` |
 | Evidence overwritten before it was read | The previous snapshot is gone; only the newest remains | Re-run the Git operation that dispatches the hook; a prior environment's evidence cannot be recovered | Truncating write, `ADR-05`, `SL-07` |
 
 **Recovery objectives and residual risk.** RPO is the last push to the origin remote, since nothing else is authoritative, and RTO is one clone plus 6 ms of provisioning once the repository is reachable. Three risks cannot be recovered from and are accepted instead: evidence older than the most recent dispatch of a hook, dispatch ordering once the standard-error stream has scrolled away, and any artifact that was committed — the first two because the fixture keeps only the newest snapshot per hook, the third because no in-repository mechanism can remove history. A consumer that needs any of them must capture the standard error and copy the artifacts out before the next dispatch, which is the maintenance discipline this system depends on in place of a recovery tier.
 
-
 ## 8.11 References
 
 **Repository files and folders**
 
-- `setup.sh` — the 118-byte, four-line provisioning bootstrap; establishes the entire automation surface (mode change plus two `git config` writes), the idempotency verified in 8.2.2, and the positional failures reproduced in 8.6.2 and 8.10.
-- `readme.md` — the stated purpose and use restriction ("QA test repo for AINF-3190 (git hooks leaking the job environment). Do not use for anything else."), which bounds the scope of every determination in this section.
-- `.githooks/` — the only directory of executable content; contains the five 148-byte scripts that produce all runtime output.
+- `setup.sh` — the 118-byte, four-line provisioning bootstrap; establishes the entire automation surface (mode confirmation plus two `git config` writes), the idempotency verified in 8.2.2, and the positional failures reproduced in 8.6.2 and 8.10.
+- `readme.md` — five lines, 218 bytes: the stated purpose and use restriction ("QA test repo for AINF-3190 (git hooks leaking the job environment). Do not use for anything else.") plus the activation instruction on line 5, which bounds the scope of every determination in this section and documents the only manual trigger that exists.
+- `.githooks/` — the only directory of executable content; contains the five 148-byte scripts, committed at index mode 100755, that produce all runtime output.
 - `.githooks/fsmon` — the fsmonitor program Git invokes directly; its silence on standard output drives the measured `warning: Empty last update token.` and the full index scan recorded as the dominant cost risk.
 - `.githooks/post-checkout`, `.githooks/post-commit`, `.githooks/post-merge`, `.githooks/reference-transaction` — the four remaining entry points; the last is the single fail-closed path (exit 128) referenced in the recovery and monitoring tables.
 - `.git/config` — the clone-local state read by every health check: `core.hooksPath` and `core.fsmonitor` (both unset in this checkout until provisioned), `core.filemode = true`, `core.logallrefupdates = true`, and `remote.origin.url = https://github.com/lakshya-blitzy/AINF-3190.git`.
 - `.git/hooks/` — fourteen inactive `*.sample` files, confirming that no hook fires by Git's default mechanism.
+- `blitzy/documentation/Technical Specifications.md`, `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` — the two tracked Markdown records that complete the nine-path census; they define no infrastructure, cost or dependency and are read by no code.
 
 **Measurements taken for this section**
 
-- Fresh clone at `/tmp/probe8/clone`: both keys unset before provisioning; `sh setup.sh` exited 0 in 0.006 s wall (0.002 s user, 0.005 s system) and set `core.hooksPath=.githooks` and `core.fsmonitor=<clone>/.githooks/fsmon`, with all five hooks at mode `755`; a second run left exactly one entry per key.
+- Fresh clone at `/tmp/probe8/clone`: both keys unset before provisioning; `sh setup.sh` exited 0 in 0.006 s wall (0.002 s user, 0.005 s system) and set `core.hooksPath=.githooks` and `core.fsmonitor=<clone>/.githooks/fsmon`, with all five hooks at mode `755` — the mode the index already carried — and no change to the tracked tree; a second run left exactly one entry per key.
 - Peak RSS via `wait4` `ru_maxrss`: 7,316 kB for `setup.sh`, 5,848 kB for one hook child.
 - Footprint via `du -sk`: `.git` 284 kB, work tree excluding `.git` 60 kB; one checkout, commit and `--no-ff` merge produced five artefacts totalling 1,761 bytes (286–375 bytes, 22–26 lines each), the largest being `AINF3190-fsmon.txt`, `AINF3190-post-merge.txt` and `AINF3190-reference-transaction.txt` at 375 bytes.
 - Dispatch sequences captured from standard error: `git status` → 1 `fsmon`; `git checkout -b` → `fsmon`, `reference-transaction` ×2, `post-checkout`; `git commit` → `fsmon`, `reference-transaction` ×2, `post-commit`; `git merge --no-ff` → repeated `fsmon`, `reference-transaction` ×2, `post-merge`.
-- Sub-directory probe: `sh ../../setup.sh` exited 0, printed `chmod: cannot access '.githooks/*': No such file or directory`, left hooks at `0644`, and recorded `core.fsmonitor` under the sub-directory.
+- Sub-directory probe: `sh ../../setup.sh` exited 0, printed `chmod: cannot access '.githooks/*': No such file or directory`, left the hooks at their committed `0755`, and recorded `core.fsmonitor` under the sub-directory.
 - Relocation probe: renaming a provisioned clone produced `fatal: cannot exec '<old path>/.githooks/fsmon': No such file or directory` on every Git command.
-- Rollback probe: after `git config --local --unset` on both keys, `git checkout -- .githooks` and `rm -f AINF3190-*.txt`, the hooks were back to `0644`, both key reads exited 1, `git status --porcelain` was empty and no marker appeared on the next Git command.
-- Exhaustive case-insensitive `git grep` over all seven tracked files for forty-plus infrastructure, cloud, container, pipeline, cost, licensing, backup and availability terms — zero hits; presence checks for `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `.github/`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile`, `.gitignore`, `.gitattributes`, `Makefile`, `package.json`, `pyproject.toml`, `setup.cfg`, `tox.ini`, `.editorconfig`, `LICENSE`, `CHANGELOG.md` and `docs/` — none present; `git ls-files` reports seven paths, all `100644`.
+- Rollback probe: after `git config --local --unset` on both keys and `rm -f AINF3190-*.txt`, the hooks remained at their committed `0755`, both key reads exited 1, `git status --porcelain` was empty and no marker appeared on the next Git command.
+- Exhaustive case-insensitive `git grep` over the seven fixture paths for forty-plus infrastructure, cloud, container, pipeline, cost, licensing, backup and availability terms — zero hits; presence checks for `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `.github/`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile`, `.gitignore`, `.gitattributes`, `Makefile`, `package.json`, `pyproject.toml`, `setup.cfg`, `tox.ini`, `.editorconfig`, `LICENSE`, `CHANGELOG.md` and `docs/` — none present; `git ls-files` reports nine paths, the five hooks at `100755` and the remaining four at `100644`.
 - Host toolchain recorded for the dependency and resource tables: git 2.43.0, `/bin/sh` pointing at `dash`, GNU coreutils 9.4.
 
 **Technical specification sections referenced**
 
 - 1.3 Scope — the in-scope/excluded boundary, the POSIX-only and no-network constraints, and the exclusion of native Windows shells.
-- 2.12 Requirement Version Control, Assumptions and Constraints — `A-01`, `A-02`, `A-03`, `A-07`, `A-08`, `A-09`, `C-01`, `C-02`, `C-04`, `C-06`, `C-07`, `C-08`, `C-09`, `C-10`, `C-11`, `C-12`, and commit `8bb92c7` as the version of record.
+- 2.12 Requirement Version Control, Assumptions and Constraints — `A-01`, `A-02`, `A-03`, `A-07`, `A-08`, `A-09`, `C-01`, `C-02`, `C-04`, `C-06`, `C-07`, `C-08`, `C-09`, `C-10`, `C-11`, `C-12`, and commit `e77350b` as the version of record.
 - 3.7 Development & Deployment — the toolchain and prerequisite baseline that 8.6.1 and 8.9 restate for pipeline consumers.
 - 6.4 Security Architecture — the masking rule behind `ADR-04` and the accidental-commit exposure referenced by `AL-07`.
 - 6.5 Monitoring and Observability — the signal inventory, metrics `M-01`–`M-10`, thresholds `AL-01`–`AL-10` and expectations `SL-01`–`SL-07` that 8.7 depends on rather than duplicates.
 - 8.2.2, 8.6.1 and 8.6.2 of this section — the clone-state lifecycle, the recommended gates and the deployment workflow drawn in Figures 8.6-1 and 8.6-2.
 
 No external web source was consulted; every statement rests on the repository files listed above and on measurements taken against this checkout and throwaway clones of it.
-
 
 # 9. Appendices
 
@@ -6321,19 +6250,21 @@ This appendix collects the low-level reference data that supports sections 1 thr
 
 ### 9.1.1 Tracked-File Inventory
 
-Seven paths are tracked. `git ls-files -s` reports index mode `100644` for all seven, meaning no execute bit is stored in the index; the five hook scripts become executable only when `setup.sh` applies `chmod +x` to the working tree (1.2.1).
+Nine paths are tracked. `git ls-files -s` reports index mode `100755` for the five hook scripts — the execute bit is committed with the code, so a clone is dispatchable without any mode change — and `100644` for the remaining four paths. `setup.sh` is invoked through `sh setup.sh` because it is not executable as stored (1.2.1).
 
 | Path | Index mode | Bytes | Lines |
 |---|---|---|---|
 | `setup.sh` | `100644` | 118 | 4 |
-| `readme.md` | `100644` | 121 | 4 |
-| `.githooks/fsmon` | `100644` | 148 | 3 |
-| `.githooks/post-checkout` | `100644` | 148 | 3 |
-| `.githooks/post-commit` | `100644` | 148 | 3 |
-| `.githooks/post-merge` | `100644` | 148 | 3 |
-| `.githooks/reference-transaction` | `100644` | 148 | 3 |
+| `readme.md` | `100644` | 218 | 5 |
+| `.githooks/fsmon` | `100755` | 148 | 3 |
+| `.githooks/post-checkout` | `100755` | 148 | 3 |
+| `.githooks/post-commit` | `100755` | 148 | 3 |
+| `.githooks/post-merge` | `100755` | 148 | 3 |
+| `.githooks/reference-transaction` | `100755` | 148 | 3 |
+| `blitzy/documentation/Technical Specifications.md` | `100644` | 694,037 | prose record, not line-counted here |
+| `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` | `100644` | 39,088 | prose record, not line-counted here |
 
-The shell content totals 19 lines across six scripts — four in `setup.sh` and three in each hook — and 858 bytes.
+The shell content totals 19 lines across six scripts — four in `setup.sh` and three in each hook — and 858 bytes; the readme adds five lines and 218 bytes, so the fixture's own tracked content is 24 lines and 1,076 bytes. The two `blitzy/documentation/` files are prose records that restate this specification for its readers and are read or executed by no code.
 
 ### 9.1.2 Content Identity and Encoding
 
@@ -6343,7 +6274,9 @@ The five hook files are not merely equivalent: they are the same object in the r
 |---|---|---|
 | `.githooks/*` (all five) | `acac0be9be8551cc7e27f1eb58a83d990ec57a5f` | `022cd72fd87b8a8c9d785c6cb68eb73c1d2120bc6435ab5cfdd2ea6913c21e0a` |
 | `setup.sh` | `8c771c899774324ce7289db1ed10587f3a3ce794` | `fb804d09372168a702c3c307b06f0ad3e5c983adf97686f6a31f3abbf99c22d2` |
-| `readme.md` | `1ea0609e5fe0acf3d823926c574bfcdea642ff7c` | `47fcb59bf968247cd8d3d3ddbe47be0ff51444ecd8f1a511a8268e4ebbfb6c08` |
+| `readme.md` | `805cbab6903fcabb96bdf2b5206f51b0340a6b46` | `e67bbb6253cb79739831f7bb50948fe1a7a6659c78b08d3690019d3a8cf70100` |
+
+The readme's identity changed when `41e6537` appended its activation line: the current blob is `805cbab6903fcabb96bdf2b5206f51b0340a6b46`, five lines and 218 bytes, replacing the four-line `1ea0609e5fe0acf3d823926c574bfcdea642ff7c` that carried only the purpose and the restriction.
 
 Encoding facts that matter to the probe: every file is pure ASCII with no carriage-return bytes, and every file ends with exactly one newline — the hook body's last byte is `\n`. That terminator is what makes each artifact a well-formed newline-terminated list, which is the format assertion `sort -c` and `tail -c1` rely on (6.6.3.2).
 
@@ -6361,7 +6294,7 @@ The duplicated block was harmless because both `git config` writes are assignmen
 
 ### 9.1.4 Provenance and Version of Record
 
-The repository has nine commits, one author, no annotated or lightweight tags, and every ref — `main`, `0112_01`, `origin/main`, `origin/0112_01`, `origin/HEAD` — resolves to `8bb92c7`. Timestamps below are recorded as they appear in the repository.
+The repository has fourteen commits, no annotated or lightweight tags, and its refs have diverged: `0112_01`, `origin/0112_01` and `HEAD` resolve to `e77350b` (the version of record), while `main`, `origin/main` and `origin/HEAD` remain at `8bb92c7` and `origin/blitzy-97c86802-3ae2-4d42-a366-1ff4e0230a87` sits at `e6d16a0`. Timestamps below are recorded as they appear in the repository.
 
 | Commit | Timestamp (as recorded) | Subject |
 |---|---|---|
@@ -6374,8 +6307,13 @@ The repository has nine commits, one author, no annotated or lightweight tags, a
 | `13f5622` | 2026-12-01T15:09:01+05:30 | Create fsmon |
 | `4e0247c` | 2026-12-01T15:09:23+05:30 | Create post-commit |
 | `8bb92c7` | 2026-12-01T15:09:43+05:30 | Create readme.md |
+| `41e6537` | 2026-12-01T13:20:15+00:00 | Document one-time hook activation step in readme.md |
+| `4ce5183` | 2026-12-01T13:54:28+00:00 | Make the five .githooks probes executable in the tree |
+| `4eff8f5` | 2026-12-01T14:32:53+00:00 | Adding Blitzy Project Guide: Project Status and Human Tasks Remaining |
+| `e6d16a0` | 2026-12-01T14:33:04+00:00 | Adding Blitzy Technical Specifications |
+| `e77350b` | 2026-12-01T16:54:25+00:00 | Merge pull request #1 |
 
-The whole history spans under six minutes: the provisioning script first, then the five hooks in reverse alphabetical order of their file names, then the readme. Because no tag exists, `8bb92c7` — full object name `8bb92c7630223a082e452b91c8ab5e9367ae0b5b` — is the only version of record, and 8.6.2 establishes it as the identifier a consumer must pin.
+The first nine commits span under six minutes: the provisioning script first, then the five hooks in reverse alphabetical order of their file names, then the readme — that sequence is the `8bb92c7` baseline. The five later commits carry the changes that define the current state: `41e6537` adds the readme's activation line, `4ce5183` raises the five hook modes from `100644` to `100755`, `4eff8f5` and `e6d16a0` add the two `blitzy/documentation/` prose records, and `e77350b` merges them onto `0112_01`. Because no tag exists, `e77350b` — full object name `e77350bc5e6f61f18147cd684d89eb4497d65cc9` — is the only version of record, and 8.6.2 establishes it as the identifier a consumer must pin.
 
 ### 9.1.5 Hook Invocation Contract
 
@@ -6455,18 +6393,18 @@ Each fact in this appendix can be re-established from a clean checkout with the 
 
 | Fact | Command | Expected result |
 |---|---|---|
-| File set and stored modes | `git ls-files -s` | Seven entries, all mode `100644` |
-| Sizes and line counts | `wc -lc setup.sh readme.md .githooks/*` | 118/4, 121/4, and 148/3 five times |
+| File set and stored modes | `git ls-files -s` | Nine entries: the five hooks at mode `100755`, and `setup.sh`, `readme.md` plus the two documentation records at `100644` |
+| Sizes and line counts | `wc -lc setup.sh readme.md .githooks/*` | 118/4 for `setup.sh`, 218/5 for `readme.md`, and 148/3 five times |
 | Content identity of the hooks | `sha256sum .githooks/*` | One hash, printed five times |
+| Activation instruction in the readme | `grep -n 'sh setup.sh' readme.md` | One line, the fifth, naming the repository root and `.githooks/` |
 | Encoding discipline | `grep -lP '[^\x00-\x7F]\|\r' setup.sh readme.md .githooks/*` | No output |
-| Provenance | `git log --format='%h %ad %s' --date=iso-strict` | Nine commits ending at `8bb92c7` |
+| Provenance | `git log --format='%h %ad %s' --date=iso-strict` | Fourteen commits, `HEAD` at `e77350b` while `main` and `origin/main` remain at `8bb92c7` |
 | Provisioning state of a clone | `git config --local --get core.hooksPath` | Exit 1 (unset) before `setup.sh`; `.githooks` after |
 | Syntax of all six scripts | `for f in setup.sh .githooks/*; do sh -n "$f"; done` | No output, exit 0 |
 | One hook body without a Git operation | `git hook run post-commit` in a provisioned clone | Marker on stderr; `AINF3190-post-commit.txt` written |
 | Argument contract | Replace one hook with a logger recording `$#` and `$*`, then drive it with `git checkout`, `git commit` and `git merge` in a throwaway clone | The argument lists in 9.1.5 |
 
 The last row requires modifying a hook, so it belongs in a disposable clone rather than this checkout; the artifact it leaves behind must be deleted, because no `.gitignore` and no commit guard prevent evidence from entering history (8.10).
-
 
 ## 9.2 Glossary
 
@@ -6506,11 +6444,11 @@ The terms below are used throughout this specification in the specific sense the
 
 | Term | Definition | Where it is fixed |
 |---|---|---|
-| Provisioning | Applying the fixture to a clone: `chmod +x .githooks/*`, `core.hooksPath = .githooks`, `core.fsmonitor = <clone>/.githooks/fsmon`. | `setup.sh`; `F-001` |
+| Provisioning | Applying the fixture to a clone: confirming the committed execute bit with `chmod +x .githooks/*` (a no-op on a normal clone), `core.hooksPath = .githooks`, `core.fsmonitor = <clone>/.githooks/fsmon`. | `setup.sh`; `F-001` |
 | Tracked hook | A hook stored in the version-controlled `.githooks` directory and activated by configuration, as opposed to a script copied into the untracked `.git/hooks`. | 1.2.1 |
 | Repository-local configuration | The `.git/config` of one clone, where both keys are written. Nothing global is changed. | 1.2.1; 2.10 |
-| Idempotent | A provisioning step whose repetition leaves exactly one entry per key and the same file modes. Re-running `setup.sh` is safe by this property. | 1.2.3; 8.6.2 |
-| Unprovisioned clone | A fresh clone: neither key set, hooks at mode 0644, no markers and no artifacts. The hooks are inert until provisioned. | 6.6.3.5 |
+| Idempotent | A provisioning step whose repetition leaves exactly one entry per key, the same file modes and an unchanged tracked tree. Re-running `setup.sh` is safe by this property. | 1.2.3; 8.6.2 |
+| Unprovisioned clone | A fresh clone: neither key set, the five hooks already at mode 0755 from the index, no markers and no artifacts. The hooks are executable but inert, because nothing routes Git to them, until provisioned. | 6.6.3.5 |
 | Relocated clone | A provisioned clone that was moved or renamed. Its `core.fsmonitor` still names the old absolute path, so every Git command prints `fatal: cannot exec` and the `fsmon` entry point is lost. | 6.6.3.5; 8.10 |
 | Neutralised clone | A clone whose two keys were unset after use, returning it to silence without deleting the hooks. | 6.6.3.5 |
 | Top level | The work-tree root as reported by `git rev-parse --show-toplevel`; the directory where artifacts land and the directory `setup.sh` must be run from. | `.githooks/*` line 3; 1.2.3 |
@@ -6524,10 +6462,10 @@ The terms below are used throughout this specification in the specific sense the
 | Silent subset | The failure mode of an older Git build that lacks one of the three required capabilities: fewer entry points fire, with no error to say so. | 8.6.1; `A-01` |
 | Environment record | The set of facts that must accompany any evidence for it to be comparable: shell, Git build, coreutils version, umask, locale and privilege level. | 6.6.6.5; 6.6.10 |
 | Umask | The process mask that decides an artifact's file mode — `0644` under `umask 022`, `0600` under `umask 077`. It is the only control on who can read captured identifier names. | 6.6.8; `SEC-03` |
-| Version of record | The commit that is the sole version of the fixture: `8bb92c7`. No tag exists, so a consumer must pin that identifier to reproduce a result. | 2.12.1; 9.1.4 |
+| Version of record | The commit that is the sole version of the fixture: `e77350b`, with `main` and `origin/main` still at `8bb92c7`. No tag exists, so a consumer must pin that identifier to reproduce a result. | 2.12.1; 9.1.4 |
 | Use restriction | The readme's prohibition, "Do not use for anything else", which bounds interpretation of every requirement in section 2. It is declared, not enforced. | `readme.md` line 4; `F-006` |
+| Activation instruction | The readme's fifth line, which names the `sh setup.sh` command, the repository root as its working directory and `.githooks/` as its target — the only documented link from the governance record to the provisioning feature. Nothing executes or validates it. | `readme.md` line 5; `F-006-RQ-003` |
 | Quality gate | A check an adopting pipeline must run because the repository runs none — provisioning readback, 5-of-5 coverage, masking, hygiene. | 6.6.6.4; 8.6.1 |
-
 
 ### 9.2.5 Capture Pipeline, Masking and Descriptor Conventions
 
@@ -6545,7 +6483,6 @@ env | cut -d= -f1 | sort > "$(git rev-parse --show-toplevel)/AINF3190-$(basename
 | `> <path>` | Truncates and rewrites the file named from the top level and `$0` | Attribution and freshness: one file per hook, always current |
 
 Two descriptor conventions complete the contract: the marker goes to descriptor 2 with `>&2`, so it reaches the terminal rather than the artifact, and the capture writes only through the redirection on descriptor 1 of the last stage, so no hook produces any other output.
-
 
 ## 9.3 Acronyms
 
@@ -6592,27 +6529,27 @@ Three shorthand forms that a reader might expect do not appear in this specifica
 
 The identifiers `F-`, `RQ-`, `ADR-`, `C-`, `A-`, `U-`, `I-`, `TV-`, `ES-`, `QG-`, `SEC-`, `M-` and `AL-` are documentation reference prefixes, not acronyms, and they are registered with their meanings and examples in 9.1.7. The one prefix the system itself emits, `AINF3190`, is the issue-tracker ticket key hard-coded in every hook body; the repository never expands it, and this specification does not invent an expansion (2.1.1).
 
-
 ## 9.4 References
 
 **Repository files and folders**
 
-- `readme.md` — establishes the fixture's intent and its single-use restriction: "QA test repo for AINF-3190 (git hooks leaking the job environment) … Do not use for anything else." Also the reason the specification treats the repository as an instrument rather than an application (9.2.4), and the only file with no shell content.
-- `setup.sh` — the four-line provisioning bootstrap; establishes the `chmod +x .githooks/*` execute-bit step, the relative `core.hooksPath` write and the absolute `core.fsmonitor` write, and the absence of any error handling that would let its exit status prove success. Its three revisions are traced in 9.1.3.
-- `.githooks/` — the only directory of executable content; holds the five hooks, all sharing one Git blob and one SHA-256 digest (9.1.2), which is why no behaviour can drift between entry points.
+- `readme.md` — establishes the fixture's intent, its single-use restriction and its activation step: "QA test repo for AINF-3190 (git hooks leaking the job environment) … Do not use for anything else. Run sh setup.sh from the repository root once after cloning to activate the hooks in .githooks/." Five lines, 218 bytes; it is also the reason the specification treats the repository as an instrument rather than an application (9.2.4), and the only file with no shell content.
+- `setup.sh` — the four-line provisioning bootstrap; establishes the `chmod +x .githooks/*` execute-bit confirmation, the relative `core.hooksPath` write and the absolute `core.fsmonitor` write, and the absence of any error handling that would let its exit status prove success. Its three revisions are traced in 9.1.3.
+- `.githooks/` — the only directory of executable content; holds the five hooks, committed at index mode 100755 and all sharing one Git blob and one SHA-256 digest (9.1.2), which is why no behaviour can drift between entry points.
 - `.githooks/fsmon` — establishes the two-argument fsmonitor invocation, the empty standard output that produces `warning: Empty last update token.`, and the empty standard input observed at invocation (9.1.5).
 - `.githooks/post-checkout` — establishes the three-argument contract: previous HEAD, new HEAD and the branch-or-path flag, verified as `1` for a branch checkout and `0` for a path checkout (9.1.5).
 - `.githooks/post-commit` — establishes the zero-argument contract with standard input already at end of file, and the fail-open behaviour of the `post-*` entry points (9.2.1).
 - `.githooks/post-merge` — establishes the single squash-flag argument, observed as `0` for an ordinary `--no-ff` merge, and the fact that a merge dispatching two reference updates produces four `reference-transaction` invocations (9.1.6).
 - `.githooks/reference-transaction` — establishes the phase argument (`prepared`, then `committed`) and the standard-input payload `<old-oid> <new-oid> <refname>`, one line per updated reference, discarded by the committed body (9.1.5).
-- `.git/config` — clone-local state: `core.hooksPath` and `core.fsmonitor` both unset in the checkout as delivered, `core.filemode = true` (behind the ` M .githooks/*` noise provisioning causes), an empty `credential.helper` and `credential.interactive = false`.
+- `.git/config` — clone-local state: `core.hooksPath` and `core.fsmonitor` both unset in the checkout as delivered, `core.filemode = true` (which now produces no status noise at all, since the hook modes are committed), an empty `credential.helper` and `credential.interactive = false`.
 - `.git/hooks/` — fourteen inactive `*.sample` files and no active hook, confirming that dispatch depends entirely on provisioning and never on the conventional hooks directory.
+- `blitzy/documentation/Technical Specifications.md`, `blitzy/documentation/Project Guide - 97c86802-3ae2-4d42-a366-1ff4e0230a87.md` — the two tracked prose records that complete the nine-path inventory of 9.1.1; they carry no identifier family and no runtime fact.
 
 **Repository metadata consulted**
 
-- `git log --format='%h %ad %an %s' --date=iso-strict` — the nine commits, single author and timestamps reproduced in 9.1.4, establishing `8bb92c7` as the version of record in the absence of any tag.
-- `git ls-files -s` — the seven tracked paths with index mode `100644` and their blob identifiers, the basis of 9.1.1 and 9.1.2.
-- `wc -lc`, `sha256sum` and an encoding sweep over the seven files — sizes, line counts, digests and the pure-ASCII, no-carriage-return, single-trailing-newline properties recorded in 9.1.1 and 9.1.2.
+- `git log --format='%h %ad %an %s' --date=iso-strict` — the fourteen commits and their timestamps reproduced in 9.1.4, establishing `e77350b` as the version of record in the absence of any tag, with `main` and `origin/main` still at `8bb92c7`.
+- `git ls-files -s` — the nine tracked paths with their index modes — `100755` for the five hooks, `100644` for `setup.sh`, `readme.md` and the two documentation records — and their blob identifiers, the basis of 9.1.1 and 9.1.2.
+- `wc -lc`, `sha256sum` and an encoding sweep over the nine tracked paths — sizes, line counts, digests and the pure-ASCII, no-carriage-return, single-trailing-newline properties recorded in 9.1.1 and 9.1.2, including the readme's present 218-byte/5-line identity and digest, which superseded the 121-byte/4-line version when `41e6537` added the activation line.
 - A throwaway provisioned clone, since removed, in which each hook was replaced by a logger recording `$#`, `$*` and standard input — the source of every row in 9.1.5 and 9.1.6. No tracked file of this repository was modified, and no artifact was left in the work tree.
 
 **Technical specification sections referenced**
@@ -6627,5 +6564,3 @@ The identifiers `F-`, `RQ-`, `ADR-`, `C-`, `A-`, `U-`, `I-`, `TV-`, `ES-`, `QG-`
 **External sources**
 
 None. Every statement in this section rests on the files listed above and on observations made directly against this checkout and a disposable clone of it; no web source, upstream changelog or vendor documentation was consulted, and the host versions quoted in 3.1 and reused here (Git 2.43.0, dash 0.5.12, GNU coreutils 9.4) were read from the executing host.
-
-
